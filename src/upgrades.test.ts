@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { DEFENCE_UPGRADES, HR_UPGRADES, PLAYER_UPGRADES, UPGRADES, levelCost, offerUpgrades, playerCards, startingStats } from './upgrades.ts'
+import { SICK_LEAVE } from './config.ts'
+import { DEFENCE_UPGRADES, HR_UPGRADES, PLAYER_UPGRADES, SURVIVAL_UPGRADES, UPGRADES, levelCost, offerUpgrades, playerCards, startingStats } from './upgrades.ts'
 
 describe('upgrades', () => {
   it('offers three different ones', () => {
@@ -18,12 +19,20 @@ describe('upgrades', () => {
       assert.notDeepEqual(stats, startingStats(), one.id)
     }
   })
-  it('gives a defence card to whoever holds the offer, without repeats', () => {
-    for (let i = 0; i < 200; i++) {
-      const cards = playerCards(new Map(), true)
+  it('gives only attack at one level and mostly survival at the next', () => {
+    const survival = (level: number, taken = new Map<string, number>()) => {
+      const cards = playerCards(taken, level)
       assert.equal(new Set(cards).size, 3)
-      assert.ok(cards.some(card => DEFENCE_UPGRADES.includes(card)))
+      return cards.filter(card => SURVIVAL_UPGRADES.includes(card)).length
     }
+    for (let i = 0; i < 100; i++) assert.deepEqual([2, 3, 4, 5].map(level => survival(level)), [0, 2, 0, 2])
+    assert.equal(survival(3, new Map(SURVIVAL_UPGRADES.map(one => [one.id, one.max]))), 0)
   })
-  it('levels cost more and more', () => assert.deepEqual([1, 2, 3].map(levelCost), [3, 5, 7]))
+  it('all defence cards together do not make the shield endless', () => {
+    const stats = startingStats()
+    for (const { max, apply } of DEFENCE_UPGRADES) for (let i = 0; i < max; i++) apply(stats)
+    assert.ok(stats.sickSeconds > SICK_LEAVE.seconds)
+    assert.ok(stats.sickCooldown - stats.sickSeconds >= 1)
+  })
+  it('levels cost more and more', () => assert.deepEqual([1, 2, 3].map(levelCost), [2, 3, 4]))
 })

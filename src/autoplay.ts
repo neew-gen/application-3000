@@ -12,12 +12,12 @@ export const makeAutoplay = (game: Phaser.Game) => {
   const arena = () => game.scene.getScene('arena') as Arena
 
   /** A mediocre player: runs to the offer, shoots the closest rival, uses skills when ready, hardly dodges. */
-  const run = (seconds: number, camper: boolean) => {
+  const run = (seconds: number, camper: boolean, favourites: string[]) => {
     let burns = 0, attackers = 0, frames = 0, seen = 0
     const owners: string[] = []
     while (!arena().over && arena().time_ < seconds) {
       const { choices } = arena()
-      if (choices.length) arena().choose(choices[Math.floor(Math.random() * choices.length)].id)
+      if (choices.length) arena().choose((choices.find(({ id }) => favourites.includes(id)) ?? choices[Math.floor(Math.random() * choices.length)]).id)
       const scene = arena(), { player, holder, time_, bots } = scene, had = holder, burnt = player.burnt
       if (!burnt) {
         if (holder === player) {
@@ -62,13 +62,13 @@ export const makeAutoplay = (game: Phaser.Game) => {
     step()
   }
 
-  /** A camper relocates with the offer at once, then stands still and shoots. */
-  return (rounds: number, camper = false, seconds = Infinity, fps = 60) => {
+  /** A camper relocates with the offer at once, then stands still and shoots. Favourites: upgrades to take whenever they come. */
+  return (rounds: number, camper = false, seconds = Infinity, fps = 60, favourites: string[] = []) => {
     frame = 1000 / fps
     game.loop.sleep()
     const results = Array.from({ length: rounds }, () => {
       restart()
-      const { burns, owners, attackers, seen } = run(seconds, camper), { held, lastHolder, wins } = arena(), time = (name: string) => Math.round((held.get(name) ?? 0) * 10) / 10
+      const { burns, owners, attackers, seen } = run(seconds, camper, favourites), { held, lastHolder, wins } = arena(), time = (name: string) => Math.round((held.get(name) ?? 0) * 10) / 10
       return { winner: lastHolder, hr: time('HR'), you: time('Вы'), burns, wins, level: arena().player.level, hrLevel: arena().hr.level, topBot: Math.max(...arena().bots.map(bot => bot.level)), attackers, seen, changes: owners.length, hrBack: owners.filter(one => one.endsWith('HR')).join(' '), first: owners[0] }
     })
     game.loop.wake()

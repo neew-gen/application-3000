@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { PLATFORMS, WORLD } from './config.ts'
-import { chanceIn, crowdSize, isExchange, nextStep, paperStage, placings, redness } from './rules.ts'
+import { chanceIn, crowdSize, isExchange, nextStep, paperStage, placings, redness, envy } from './rules.ts'
 
 describe('crowdSize', () => {
   it('starts one on one and grows to thirty', () => {
@@ -57,4 +57,5 @@ describe('map', () => {
       }
     }
   })
+  it('envy grows by one every so many seconds', () => assert.deepEqual([0, 7.9, 8, 20].map(seconds => envy(seconds, 8)), [1, 1, 2, 3]))
 })

@@ -1,8 +1,9 @@
 import Phaser from 'phaser'
 import { bubbleWidth } from './art.ts'
 import { Actor, Applicant, Recruiter, type Zone } from './actors.ts'
-import { AIM_HELP, APPLICANT, ATTACKERS, BOT_SKILL_EVERY, DIRECT, HR, HR_EXPERIENCE, NEWCOMER_LEVEL_EVERY, OFFER, PLATFORMS, PLAYER_BAIT, PLAYER_RAGE, RAGE, ROUND, SIGHT, SPAM, VIEW, WORLD } from './config.ts'
-import { crowdSize, isExchange, placings, type Result } from './rules.ts'
+import { AIM_HELP, APPLICANT, ATTACKERS, BOT_SKILL_EVERY, DIRECT, ENVY, FILTERS, HOLD_EXPERIENCE_EVERY, HR, HR_EXPERIENCE, HR_KEEPS_AWAY, IGNORE, NEWCOMER_LEVEL_EVERY, OFFER, PLATFORMS, PLAYER_BAIT, PLAYER_RAGE, RAGE, ROUND, SIGHT, SPAM, TASK, VIEW, WORLD } from './config.ts'
+import { crowdSize, envy, isExchange, placings, type Result } from './rules.ts'
+import type { RoundLog } from './recorder.ts'
 import { babble, sounds, toggleSound } from './sound.ts'
 import { HR_SCALE, bubbleKey, place } from './textures.ts'
 import * as texts from './texts.ts'
@@ -11,7 +12,10 @@ import { HR_UPGRADES, UPGRADES, levelCost, offerUpgrades, playerCards, shoutOf, 
 interface Point { x: number, y: number }
 interface Shot { image: Phaser.GameObjects.Image, from: Actor, vx: number, vy: number, half: number, thick: number, damage: number, target?: Actor, until: number }
 interface Burst { from: Applicant, left: number, next: number, aim: () => Point }
-interface Visit { from: Applicant, to: Actor, at: number }
+/** The player goes to whoever has the offer at the moment of the jump, so there is no `to`. */
+interface Visit { from: Applicant, to?: Actor, at: number }
+/** A form on its way down: the mark shows where, the rest of the moment is there to run away. */
+interface Task { x: number, y: number, at: number, form: Phaser.GameObjects.Image, mark: Phaser.GameObjects.Ellipse }
 type SkillName = 'spam' | 'direct' | 'sick' | 'move'
 export type SkillKey = 'Q' | 'E'
 const SKILL_TITLES: Record<SkillName, string> = { spam: 'Q  Нейронка', direct: 'E  В личку', sick: 'Q  Больничный', move: 'E  Релокация' }
@@ -32,6 +36,7 @@ export class Arena extends Phaser.Scene {
   lastHolder = 'HR'
   held = new Map<string, number>()
   over = false
+  paused = false
   /** How many rivals the player has sent to burn out. */
   wins = 0
   ready: Record<SkillName, number> = { spam: 0, direct: 0, sick: 0, move: 0 }
@@ -41,10 +46,13 @@ export class Arena extends Phaser.Scene {
   private shots: Shot[] = []
   private bursts: Burst[] = []
   private visits: Visit[] = []
+  private tasks: Task[] = []
+  private hrReady = { filters: 0, ignore: 0, task: 0 }
   private offer!: Zone
   private offerImage!: Phaser.GameObjects.Image
   private offerFreeAt = 0
-  private rageAt = Infinity
+  /** When the crowd goes mad next. */
+  private rageAt = 0
   /** The one who finished the last holder: the offer flies to them. */
   private offerFor?: Actor
   private lastDropper?: Actor
@@ -66,6 +74,7 @@ export class Arena extends Phaser.Scene {
   /** A click can start and end between two frames, so it is remembered until the shot. */
   private tapped?: 'mouse' | 'key'
   private nextNumber = 2
+  private events_: RoundLog['events'] = []
 
   constructor() { super('arena') }
 
@@ -76,18 +85,23 @@ export class Arena extends Phaser.Scene {
     this.shots = []
     this.bursts = []
     this.visits = []
+    this.tasks = []
+    this.hrReady = { filters: 0, ignore: 0, task: 0 }
     this.speech = new Map()
     this.held = new Map()
     this.over = false
+    this.paused = false
     this.wins = 0
     this.choices = []
     this.offerFor = undefined
     this.ready = { spam: 0, direct: 0, sick: 0, move: 0 }
+    this.rageAt = 0
     this.lastHolder = 'HR'
     this.nextNumber = 2
     this.lastDropper = undefined
     this.lastSecond = 0
     this.tapped = undefined
+    this.events_ = []
 
     this.drawMap()
     this.physics.world.setBounds(0, 0, WORLD.width, WORLD.ground, true, true, true, true)
@@ -120,19 +134,27 @@ export class Arena extends Phaser.Scene {
     this.keys = this.input.keyboard!.addKeys('LEFT,RIGHT,UP,DOWN,A,D,W,S,F,ENTER,SPACE,Q,E') as typeof this.keys
     this.input.keyboard!.enableGlobalCapture()
     const down = () => this.keys.DOWN.isDown || this.keys.S.isDown
-    const jump = () => { if (!down() && !this.over && !this.choices.length && !this.player.burnt && this.player.jump()) sounds.jump() }
+    const jump = () => { if (!down() && this.running && !this.player.burnt && this.player.jump()) sounds.jump() }
     for (const key of ['UP', 'W', 'SPACE']) this.keys[key].on('down', jump)
     // Down in the middle of a jump: people press it together with the space, and either may come first.
-    const dive = () => { if (!this.over && !this.choices.length && !this.player.burnt && this.player.box.body.velocity.y < 0) this.player.box.body.setVelocityY(0) }
+    const dive = () => { if (this.running && !this.player.burnt && this.player.box.body.velocity.y < 0) this.player.box.body.setVelocityY(0) }
     for (const key of ['DOWN', 'S']) this.keys[key].on('down', dive)
     this.keys.Q.on('down', () => this.useSkill('Q'))
     this.keys.E.on('down', () => this.useSkill('E'))
     this.input.keyboard!.on('keydown-M', toggleSound)
+    this.input.keyboard!.on('keydown-ESC', () => this.paused ? this.resume() : this.pause())
     this.input.on('pointerdown', () => { this.tapped = 'mouse' })
     for (const key of ['F', 'ENTER']) this.keys[key].on('down', () => { this.tapped = 'key' })
     this.say(this.player, texts.HELLO, 2.2)
     this.events.on('postupdate', this.redraw, this)
-    this.events.once('shutdown', () => this.events.off('postupdate', this.redraw, this))
+    // The player looks elsewhere: another tab, another program, the address bar.
+    const { BLUR, HIDDEN } = Phaser.Core.Events
+    for (const lost of [BLUR, HIDDEN]) this.game.events.on(lost, this.pause, this)
+    this.events.once('shutdown', () => {
+      this.leave()
+      this.events.off('postupdate', this.redraw, this)
+      for (const lost of [BLUR, HIDDEN]) this.game.events.off(lost, this.pause, this)
+    })
   }
 
   private drawMap() {
@@ -155,13 +177,16 @@ export class Arena extends Phaser.Scene {
     this.skillBars = this.add.graphics().setScrollFactor(0).setDepth(91)
     this.levelText = text(530, 859, 20, 0.5)
     this.skillTexts = [text(710, 859, 20, 0.5), text(890, 859, 20, 0.5)]
+    const pause = this.add.rectangle(1500, 859, 150, 46, 0x221c26).setRounded(12).setScrollFactor(0).setDepth(91).setInteractive({ useHandCursor: true })
+    pause.on('pointerdown', () => this.pause())
+    text(1500, 859, 20, 0.5).setText('Esc  Пауза')
     this.hint = text(800, 122, 30, 0.5).setStroke('#221c26', 10)
     this.pointer = place(this.add.image(0, 0, 'pointer'), 'pointer').setScrollFactor(0).setDepth(80)
     this.pointerOffer = place(this.add.image(0, 0, 'offer'), 'offer').setScrollFactor(0).setDepth(81)
   }
 
   update(_: number, delta: number) {
-    if (this.over || this.choices.length) return
+    if (!this.running) return
     const step = Math.min(delta, 50) / 1000
     this.time_ += step
     Actor.step = step
@@ -170,10 +195,11 @@ export class Arena extends Phaser.Scene {
     this.steerHr()
     this.growCrowd()
     this.heal()
-    this.stirRage()
+    this.enrageCrowd()
     for (const bot of this.bots) if (!bot.burnt) this.steerBot(bot)
     this.runSkills()
     this.moveShots(step)
+    this.moveTasks()
     this.moveOffer(step)
     this.tickClock()
   }
@@ -185,6 +211,54 @@ export class Arena extends Phaser.Scene {
     this.moveSpeech()
     this.drawBars()
     this.pointToOffer()
+  }
+
+  private note(what: string, details?: unknown) { this.events_.push([Math.round(this.time_ * 10) / 10, what, details]) }
+
+  private sendLog(outcome: RoundLog['outcome'], winner?: string) {
+    const { time_: seconds, wins, player: { level }, events_: events } = this
+    this.game.events.emit('round-log', { outcome, winner, seconds, held: this.held.get(this.player.name) ?? 0, wins, level, events } satisfies RoundLog)
+  }
+
+  /** The round is abandoned: started again or closed with the page. The first seconds tell nothing. */
+  leave() {
+    if (!this.over && this.time_ > 3) this.sendLog('left')
+    this.over = true
+  }
+
+  /** False while the time stands still: a pause, a choice of an upgrade, the end. */
+  get running() { return !this.over && !this.paused && !this.choices.length }
+
+  pause() {
+    if (!this.running) return
+    this.paused = true
+    this.note('pause')
+    this.stopTime()
+    this.game.events.emit('paused')
+  }
+
+  resume() {
+    if (!this.paused) return
+    this.paused = false
+    this.startTime()
+    this.game.events.emit('resumed')
+  }
+
+  private stopTime() {
+    this.physics.pause()
+    this.tweens.pauseAll()
+    // The windows are ordinary pages: Enter and space have to reach their buttons.
+    this.input.keyboard!.disableGlobalCapture()
+  }
+
+  private startTime() {
+    this.tapped = undefined
+    // The keys were released while another window was open, the keyboard has to forget them.
+    this.input.keyboard!.resetKeys()
+    this.input.keyboard!.enableGlobalCapture()
+    this.player.untouchableUntil = Math.max(this.player.untouchableUntil, this.time_ + 0.7)
+    this.physics.resume()
+    this.tweens.resumeAll()
   }
 
   get everyone(): Actor[] { return [this.hr, this.player, ...this.bots] }
@@ -244,10 +318,12 @@ export class Arena extends Phaser.Scene {
     if (time_ < hr.stunnedUntil) return
     const near = this.everyone.filter(one => one !== hr && !isBurnt(one) && distance(one, hr) < SIGHT).sort((a, b) => distance(a, hr) - distance(b, hr))
     if (this.holder !== hr) {
-      const prey = this.holder ?? this.offer
-      hr.goTo(prey.x, prey.y, time_)
+      const { holder, offer } = this, side = holder && hr.x < holder.x ? -1 : 1
+      if (holder) hr.goTo(Phaser.Math.Clamp(holder.x + side * HR_KEEPS_AWAY, 60, WORLD.width - 60), holder.y, time_)
+      else hr.goTo(offer.x, offer.y, time_)
     }
     else if (time_ > 3) this.runAway(hr, near)
+    this.useHrSkills()
     if (time_ >= Math.max(hr.nextShot, 2.5)) {
       const prey = near.includes(this.holder!) ? this.holder! : near[0]
       if (!prey) return
@@ -255,6 +331,43 @@ export class Arena extends Phaser.Scene {
       hr.dir = prey.x < hr.x ? -1 : 1
       hr.nextShot = time_ + (this.holder === hr ? HR.fireEvery : HR.angryFireEvery) * hr.stats.fireEvery
     }
+  }
+
+  /** With the offer the HR hides behind filters, then ignores everybody; without it gives the holder a test task. */
+  private useHrSkills() {
+    const { hr, holder, hrReady, time_ } = this, share = hr.health / hr.maxHealth
+    if (holder !== hr) {
+      if (!holder || time_ < hrReady.task || distance(holder, hr) > SIGHT) return
+      hrReady.task = time_ + TASK.cooldown
+      this.say(hr, texts.TASK, 1.2)
+      const { x, feet } = holder
+      this.tasks.push({ x, y: feet, at: time_ + TASK.warning, form: place(this.add.image(x, 0, 'form'), 'form').setDepth(37).setVisible(false), mark: this.add.ellipse(x, feet, TASK.reach * 2, 22, 0xe5303c, 0.55).setStrokeStyle(4, 0x221c26).setDepth(9) })
+    }
+    else if (share < IGNORE.health && time_ >= hrReady.ignore) {
+      hrReady.ignore = time_ + IGNORE.cooldown
+      this.relocate(hr, texts.IGNORE)
+    }
+    else if (share < FILTERS.health && time_ >= hrReady.filters) {
+      hrReady.filters = time_ + FILTERS.cooldown
+      hr.shieldUntil = time_ + FILTERS.seconds
+      this.say(hr, texts.FILTERS, 1.4)
+    }
+  }
+
+  private moveTasks() {
+    const { time_ } = this
+    this.tasks = this.tasks.filter(({ x, y, at, form, mark }) => {
+      const left = Math.max(0, at - time_)
+      form.setVisible(left < TASK.fall).setY(y - TASK.height * left / TASK.fall)
+      if (left) return true
+      for (const one of this.everyone) {
+        if (one === this.hr || isBurnt(one) || time_ < one.untouchableUntil || time_ < one.shieldUntil || Math.abs(one.x - x) > TASK.reach || Math.abs(one.feet - y) > 110) continue
+        this.hit({ from: this.hr, vx: one.x - x, damage: TASK.damage }, one)
+      }
+      mark.destroy()
+      this.tweens.add({ targets: form, scaleY: 0, alpha: 0, delay: 250, duration: 200, onComplete: () => form.destroy() })
+      return false
+    })
   }
 
   /** Picks a card not far away with the most free space around it and heads there. */
@@ -295,11 +408,13 @@ export class Arena extends Phaser.Scene {
       .sort((a, b) => value(a) - value(b))[0]
   }
 
-  /** Sitting in a far corner with the offer must not be safe: from time to time the closest bots storm the player. */
-  private stirRage() {
+  /** While the player holds the offer the closest bots go mad now and then, some jump right behind the player. */
+  private enrageCrowd() {
     const { player, time_ } = this
-    if (this.holder !== player || time_ < this.rageAt) return
+    if (this.holder !== player) this.rageAt = time_ + RAGE.after
+    if (time_ < this.rageAt) return
     this.rageAt = time_ + between(RAGE.every)
+    this.note('rage')
     const mad = this.bots.filter(bot => !bot.burnt).sort((a, b) => distance(a, player) - distance(b, player)).slice(0, RAGE.bots)
     mad.forEach((bot, i) => {
       bot.furiousUntil = time_ + RAGE.seconds
@@ -352,6 +467,7 @@ export class Arena extends Phaser.Scene {
   }
 
   private burn(one: Applicant, by: Actor) {
+    if (one.isPlayer || by === this.player) this.note('burn', { who: one.name, by: by.name })
     if (this.holder === one) this.dropOffer(by)
     one.health = 0
     one.burnouts++
@@ -386,9 +502,9 @@ export class Arena extends Phaser.Scene {
 
   // ---------- levels ----------
 
-  private gainExperience(one: Actor) {
+  private gainExperience(one: Actor, amount = one === this.hr ? HR_EXPERIENCE : 1) {
     if (!one.box.active) return
-    one.experience += one === this.hr ? HR_EXPERIENCE : 1
+    one.experience += amount
     if (one.experience < levelCost(one.level)) return
     one.experience -= levelCost(one.level)
     if (one !== this.player) {
@@ -397,13 +513,11 @@ export class Arena extends Phaser.Scene {
       return
     }
     one.level++
-    this.choices = playerCards(one.taken, this.holder === one || this.offerFor === one)
+    this.choices = playerCards(one.taken, one.level)
     if (!this.choices.length) return
-    this.physics.pause()
-    this.tweens.pauseAll()
+    this.note('cards', this.choices.map(({ id }) => id))
+    this.stopTime()
     sounds.offer()
-    // The windows are ordinary pages: Enter and space have to reach their buttons.
-    this.input.keyboard!.disableGlobalCapture()
     this.game.events.emit('level-up', this.choices, one.level)
   }
 
@@ -429,14 +543,9 @@ export class Arena extends Phaser.Scene {
     const chosen = this.choices.find(one => one.id === id)
     if (!chosen) return
     this.player.improve(chosen)
+    this.note('card', id)
     this.choices = []
-    this.tapped = undefined
-    // The keys were released while another window was open, the keyboard has to forget them.
-    this.input.keyboard!.resetKeys()
-    this.input.keyboard!.enableGlobalCapture()
-    this.player.untouchableUntil = Math.max(this.player.untouchableUntil, this.time_ + 0.7)
-    this.physics.resume()
-    this.tweens.resumeAll()
+    this.startTime()
     this.game.events.emit('level-chosen')
   }
 
@@ -454,7 +563,7 @@ export class Arena extends Phaser.Scene {
 
   useSkill(key: SkillKey) {
     const { player, time_ } = this, name = this.skillOf(key)
-    if (this.over || this.choices.length || player.burnt || time_ < this.ready[name]) return
+    if (!this.running || player.burnt || time_ < this.ready[name]) return
     if (name === 'spam') this.spam(player, () => this.playerAim(Boolean(this.input.activePointer.x || this.input.activePointer.y)), 0)
     else if (name === 'sick') {
       player.shieldUntil = time_ + player.stats.sickSeconds
@@ -464,22 +573,23 @@ export class Arena extends Phaser.Scene {
     else if (name === 'move') this.relocate(player)
     else {
       // Behind whoever has the offer, at any distance. Nobody has it → the skill is not spent.
-      if (!this.holder) return
-      this.writeDirect(player, this.holder, DIRECT.warning)
+      if (!this.holder && !this.offerFor) return
+      this.writeDirect(player, undefined, DIRECT.warning)
     }
     this.ready[name] = time_ + this.cooldownOf(name)
+    this.note('skill', name)
   }
 
   /** To the card that is farthest from everybody. */
-  private relocate(one: Actor) {
+  private relocate(one: Actor, words = texts.RELOCATION) {
     const others = this.everyone.filter(other => other !== one && !isBurnt(other))
     const room = (spot: Point) => Math.min(...others.map(other => distance(spot, other)))
     const [spot] = PLATFORMS.map(({ x, y, w }) => ({ x: x + w / 2, y: y - 80 })).sort((a, b) => room(b) - room(a))
     this.puff(one.x, one.y)
     one.box.body.reset(spot.x, spot.y)
     this.puff(spot.x, spot.y)
-    this.say(one, texts.RELOCATION, 1.4)
-    sounds.teleport()
+    this.say(one, words, 1.4)
+    if (one === this.player || distance(one, this.player) < SIGHT) sounds.teleport()
   }
 
   private spam(from: Applicant, aim: () => Point, warning: number) {
@@ -487,7 +597,7 @@ export class Arena extends Phaser.Scene {
     this.bursts.push({ from, aim, left: from.stats.spamShots, next: this.time_ + warning })
   }
 
-  private writeDirect(from: Applicant, to: Actor, warning: number) {
+  private writeDirect(from: Applicant, to: Actor | undefined, warning: number) {
     this.say(from, texts.DIRECT_WARNING, warning)
     this.visits.push({ from, to, at: this.time_ + warning })
   }
@@ -504,8 +614,14 @@ export class Arena extends Phaser.Scene {
       burst.next = time_ + SPAM.every
       return --burst.left > 0
     })
-    this.visits = this.visits.filter(({ from, to, at }) => {
-      if (from.burnt || isBurnt(to) || !from.box.active || !to.box.active) return false
+    this.visits = this.visits.filter(({ from, to = this.holder ?? this.offerFor, at }) => {
+      if (!to) {
+        // The offer fell to the ground meanwhile: wait for the next owner, the skill is not wasted.
+        if (time_ < at + 1.5 && !from.burnt) return true
+        this.ready.direct = time_
+        return false
+      }
+      if (from.burnt || from === to || isBurnt(to) || !from.box.active || !to.box.active) return false
       if (time_ < at) return true
       const x = Phaser.Math.Clamp(to.x - to.dir * DIRECT.behind, 50, WORLD.width - 50)
       this.puff(from.x, from.y)
@@ -604,14 +720,19 @@ export class Arena extends Phaser.Scene {
     shot.image.setAlpha(1)
   }
 
-  private hit(shot: Shot, victim: Actor) {
+  /** The HR started with the offer, nobody envies them. */
+  private envyOf(one: Actor) { return one === this.holder && one !== this.hr ? Math.min(ENVY.max, envy(one.envied, ENVY.every)) : 1 }
+
+  private hit(shot: Pick<Shot, 'from' | 'vx' | 'damage'>, victim: Actor) {
     const side = Math.sign(shot.vx) || 1
     if (shot.from === this.player || victim === this.player) sounds.hit()
     if (victim === this.hr && this.holder !== this.hr) {
       this.hr.knock(side, this.time_, 160)
       return
     }
-    victim.health -= shot.damage
+    const damage = shot.damage + this.envyOf(victim) - 1
+    victim.health -= damage
+    if (victim === this.player) this.note('hit', { by: shot.from.name, damage, health: victim.health })
     if (victim === this.hr) {
       if (victim.health <= 0) this.enrage(shot.from)
       return
@@ -637,7 +758,7 @@ export class Arena extends Phaser.Scene {
     this.holder = actor
     this.offerFor = undefined
     this.lastHolder = actor.name
-    this.rageAt = this.time_ + RAGE.after
+    this.note('offer', { to: actor.name })
     this.offer.body.enable = false
     this.hr.holds = actor === this.hr
     actor.nextThought = 0
@@ -657,6 +778,7 @@ export class Arena extends Phaser.Scene {
     this.holder = undefined
     this.hr.holds = false
     this.lastDropper = from
+    this.note('lost', { from: from.name, by: by?.name })
     if (by && this.canReceive(by)) this.offerFor = by
     else this.letOfferFall(from.x, from.y - 100)
   }
@@ -673,10 +795,14 @@ export class Arena extends Phaser.Scene {
 
   private moveOffer(step: number) {
     const { holder, offer, hr } = this
+    for (const one of this.everyone) one.envied = Math.max(0, one.envied + (one === holder ? step : -step))
     if (holder) {
       this.held.set(holder.name, (this.held.get(holder.name) ?? 0) + step)
       if (holder === hr) offer.setPosition(hr.x + 50 * HR_SCALE, hr.feet - 138 * HR_SCALE)
-      else offer.setPosition(holder.x, holder.feet - 200)
+      else {
+        offer.setPosition(holder.x, holder.feet - 200)
+        this.gainExperience(holder, step / HOLD_EXPERIENCE_EVERY)
+      }
     }
     else if (this.offerFor) {
       const to = this.offerFor, far = distance(offer, to), part = Math.min(1, OFFER.flight * step / Math.max(far, 1))
@@ -768,11 +894,15 @@ export class Arena extends Phaser.Scene {
     const left = Math.max(0, Math.ceil(ROUND.seconds - this.time_))
     this.clock.setText(`${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`).setColor(left <= ROUND.sirenAt ? '#ffd21f' : '#ffffff')
     this.counter.setText(`Откликов: ${Math.min(3000, Math.floor(1 + this.time_ ** 2 / 1.15)).toLocaleString('ru-RU')}`)
-    this.status.setText(this.holder === this.player ? 'Оффер у вас! Бегите!' : `Оффер: ${this.holder?.name ?? (this.offerFor ? this.offerFor === this.player ? 'летит к вам!' : `перехватил ${this.offerFor.name}` : 'ничей, хватайте!')}`)
+    this.status.setText(this.holder === this.player ? this.envyOf(this.player) > 1 ? `Вам завидуют: бьют ×${this.envyOf(this.player)}` : 'Оффер у вас! Бегите!' : `Оффер: ${this.holder?.name ?? (this.offerFor ? this.offerFor === this.player ? 'летит к вам!' : `перехватил ${this.offerFor.name}` : 'ничей, хватайте!')}`)
     this.mine.setText(`Держали: ${(this.held.get('Вы') ?? 0).toFixed(1)} с   Выгорело: ${this.wins}`)
     this.hint.setText(left > ROUND.sirenAt ? '' : this.holder === this.player ? 'Не отдавайте оффер!' : 'Добейте, у кого оффер!')
     this.levelText.setText(`Уровень ${this.player.level}`)
     if (left !== this.lastSecond && left <= ROUND.sirenAt && left > 0) sounds.siren()
+    if (left !== this.lastSecond) {
+      const { x, y, health, maxHealth, burnt } = this.player
+      this.note('state', { x: Math.round(x), y: Math.round(y), health, maxHealth, burnt, holder: this.holder?.name, attackers: this.bots.filter(bot => bot.target === this.player && !bot.burnt).length, bots: this.bots.length })
+    }
     this.lastSecond = left
     if (left === 0) this.finish()
   }
@@ -785,5 +915,6 @@ export class Arena extends Phaser.Scene {
     const winner = (this.holder ?? this.offerFor)?.name ?? this.lastHolder
     for (const name of ['HR', 'Вы', winner]) if (!this.held.has(name)) this.held.set(name, 0)
     this.game.events.emit('round-end', { results: placings(this.held, winner), winner, wins: this.wins } satisfies RoundEnd)
+    this.sendLog('finished', winner)
   }
 }

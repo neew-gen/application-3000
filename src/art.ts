@@ -89,3 +89,12 @@ export const header = () => {
 export const card = (w: number, h: number, title: string, note: string) => rect(6, 8, w, h, '#c9cedb', 'rx="14"') + rect(0, 0, w, h, '#fff', `rx="14" ${O}`) + line(`M12,7 H${w - 12}`, RED, 8)
   + word(22, 46, title, 23, '#2b5fc4') + word(22, 72, note, 15, '#6d7080', 'start', 400)
 export const pointer = () => shape('M34,0 L4,-22 L4,22Z', '#ffd21f', O)
+
+/** The test task of the HR: a form with twenty points. Stands on its (0, 0) point. */
+export const form = () => {
+  const lines = Array.from({ length: 20 }, (_, i) => {
+    const x = i < 10 ? -52 : 4, y = -122 + (i % 10) * 12
+    return `<rect x="${x}" y="${y}" width="7" height="7" fill="#fff" stroke="#221c26" stroke-width="1.5"/><rect x="${x + 12}" y="${y + 2}" width="${28 + (i * 7) % 9}" height="3" fill="#8d8798"/>`
+  }).join('')
+  return `<rect x="-62" y="-164" width="124" height="164" rx="6" fill="#fff" stroke="#221c26" stroke-width="5"/><path d="M-60 -158h120v26h-120z" fill="#e5303c"/><text x="0" y="-140" text-anchor="middle" font-family="Arial, sans-serif" font-weight="bold" font-size="14" fill="#fff">Тестовое, 20 п.</text>${lines}`
+}

@@ -16,6 +16,9 @@ export const ALREADY_RED = 'Я уже красный, нахуй!'
 export const HIRED = 'Меня взяли!'
 export const BURNT = 'Я выгорел!'
 export const HR_BACK = 'Мы ещё думаем!'
+export const IGNORE = 'Вы в игноре!'
+export const FILTERS = 'Включаю фильтры!'
+export const TASK = 'Вот вам тестовое!'
 /** What a neural network writes for the applicant, mistakes included. */
 export const SPAM = ['Уважаемый [ИМЯ]!', 'Как языковая модель', 'Мечтаю о [КОМПАНИЯ]', 'Не просто опыт, а путь', 'Синергия!', 'Проактивен на 146%', 'Вот улучшенный вариант:', 'Глубокая экспертиза']
 export const SPAM_WARNING = 'Нейронка, пиши!'

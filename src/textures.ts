@@ -54,12 +54,13 @@ export const makeTextures = async (textures: Phaser.Textures.TextureManager) => 
   for (const mood of [0, 1, 2, 3, 4]) for (const hold of [true, false]) for (const pose of ['stand', 'runA', 'runB'] as const) {
     jobs.push(draw(textures, hrKey(mood, hold, pose), art.hr(mood, hold, pose), HR_BOX, HR_SCALE))
   }
-  const red = [...texts.REFUSALS, ...texts.RAGE, texts.ALREADY_RED, texts.HR_BACK, ...HR_UPGRADES.map(shoutOf)], white = [...UPGRADES.map(shoutOf), texts.HELLO, ...texts.PITCHES, ...texts.SPAM, texts.HIRED, texts.BURNT, texts.SPAM_WARNING, texts.DIRECT_WARNING, texts.SICK_LEAVE, texts.RELOCATION, texts.DIRECT]
+  const red = [...texts.REFUSALS, ...texts.RAGE, texts.ALREADY_RED, texts.HR_BACK, texts.IGNORE, texts.FILTERS, texts.TASK, ...HR_UPGRADES.map(shoutOf)], white = [...UPGRADES.map(shoutOf), texts.HELLO, ...texts.PITCHES, ...texts.SPAM, texts.HIRED, texts.BURNT, texts.SPAM_WARNING, texts.DIRECT_WARNING, texts.SICK_LEAVE, texts.RELOCATION, texts.DIRECT]
   for (const text of new Set([...red, ...white])) for (const tail of sides) {
     const w = art.bubbleWidth(text) + 60
     jobs.push(draw(textures, bubbleKey(text, tail), art.bubble(text, red.includes(text), tail), { x: -w / 2, y: -28, w, h: 76 }, 1))
   }
   jobs.push(draw(textures, 'offer', art.offer(), { x: -50, y: -52, w: 100, h: 92 }, 0.95))
+  jobs.push(draw(textures, 'form', art.form(), { x: -66, y: -168, w: 132, h: 172 }, 1))
   jobs.push(draw(textures, 'arrow', art.arrow(), { x: -22, y: -28, w: 44, h: 34 }, 0.8))
   jobs.push(draw(textures, 'header', art.header(), { x: 0, y: 0, w: VIEW.width, h: VIEW.header + 3 }, 1))
   jobs.push(draw(textures, 'pointer', art.pointer(), { x: 0, y: -28, w: 42, h: 56 }, 1))

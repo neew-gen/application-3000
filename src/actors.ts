@@ -30,6 +30,8 @@ export abstract class Actor {
   /** Rivals burnt out since the last level. */
   experience = 0
   nextHeal = 0
+  /** Seconds with the offer that others still remember. */
+  envied = 0
   readonly taken = new Map<string, number>()
   readonly voice = 170 + Math.random() * 260
 

@@ -8,6 +8,7 @@
     "play": "npm run build && vite preview --port 5191 --strictPort",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
+    "sessions": "node scripts/sessions.mjs",
     "test": "node --test src/*.test.ts",
     "test:e2e": "npm run build && playwright test"
   },

@@ -16,6 +16,9 @@ export const redness = (patience: number): number => Math.min(4, Math.max(0, Mat
 /** A chance given per 1/60 of a second, turned into the chance for a frame of any length: bots are the same on every screen. */
 export const chanceIn = (chance: number, step: number): number => 1 - (1 - chance) ** (step * 60)
 
+/** How many times harder everybody hits the one who has held the offer for so long. */
+export const envy = (seconds: number, every: number): number => 1 + Math.floor(seconds / every)
+
 export interface Result { name: string, seconds: number }
 
 /** The last holder wins, the rest go by the time they held the offer. */

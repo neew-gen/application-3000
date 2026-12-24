@@ -1,5 +1,5 @@
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #221c26; color: #221c26; font-family: Arial, sans-serif; -webkit-user-select: none; user-select: none; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #221c26; color: #221c26; font-family: Arial, sans-serif; -webkit-user-select: none; user-select: none; overscroll-behavior: none; }
 #game { position: fixed; inset: 0; }
 [hidden] { display: none !important; }
 .screen { position: fixed; inset: 0; display: grid; place-items: safe center; padding: 24px; overflow: auto; background: rgb(34 28 38 / 55%); }
@@ -13,6 +13,9 @@ dd { margin: 0; color: #575b6b; }
 button { padding: 14px 28px; border: 0; border-radius: 10px; background: #e5303c; color: #fff; font: 700 20px Arial, sans-serif; cursor: pointer; }
 #go, #again { display: block; margin: 0 auto; }
 button:hover { background: #c92531; }
+.quiet { background: #e8eaf1; color: #221c26; }
+.quiet:hover { background: #d3d7e3; }
+.buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; }
 button:focus-visible { outline: 4px solid #2b5fc4; outline-offset: 3px; }
 button:disabled { background: #9a9dab; cursor: wait; }
 ol { margin: 0 0 28px; padding: 0 0 0 28px; font-size: 18px; }

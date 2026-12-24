@@ -1,4 +1,4 @@
-import { APPLICANT, DIRECT, HR, RELOCATION, SICK_LEAVE, SPAM } from './config.ts'
+import { APPLICANT, DIRECT, HR, RELOCATION, SICK_LEAVE, SPAM, SURVIVAL_LEVEL_EVERY } from './config.ts'
 
 /** What everyone improves during a round. fireEvery is a share of the usual pause between throws. */
 export const startingStats = () => ({
@@ -24,9 +24,10 @@ export const UPGRADES: Upgrade[] = [
   { id: 'heal', title: 'Отпуск за свой счёт', note: 'На балконе, с ноутбуком', effect: '+1 здоровье каждые 4 секунды', max: 2, apply: s => { s.healEvery = s.healEvery === Infinity ? 4 : 2 } },
 ]
 
-/** For the skills that work only with the offer in hand. Bots have no such skills. */
+/** For the skills that work only with the offer in hand. Bots have no such skills.
+ * All of them together must leave a gap between two sick leaves, otherwise the shield never ends. */
 export const DEFENCE_UPGRADES: Upgrade[] = [
-  { id: 'sick', title: 'Знакомый врач', note: 'Диагноз: аллергия на старую работу', effect: '«Больничный» дольше на 1,5 секунды', max: 2, apply: s => { s.sickSeconds += 1.5 } },
+  { id: 'sick', title: 'Знакомый врач', note: 'Диагноз: аллергия на старую работу', effect: '«Больничный» дольше на 1,5 секунды', max: 1, apply: s => { s.sickSeconds += 1.5 } },
   { id: 'chronic', title: 'Хроническая усталость', note: 'Справка с открытой датой', effect: '«Больничный» готов в полтора раза быстрее', max: 1, apply: s => { s.sickCooldown /= 1.5 } },
   { id: 'move', title: 'Чемодан у двери', note: 'Внутри зарядка и обида', effect: '«Релокация» готова вдвое быстрее', max: 1, apply: s => { s.moveCooldown /= 2 } },
 ]
@@ -41,8 +42,8 @@ export const HR_UPGRADES: Upgrade[] = [
 ]
 export const shoutOf = (upgrade: Upgrade) => `${upgrade.title}!`
 
-/** Rivals to burn out for the next level: 3, 5, 7… */
-export const levelCost = (level: number) => 2 * level + 1
+/** Rivals to burn out for the next level: 2, 3, 4… */
+export const levelCost = (level: number) => level + 1
 
 export const offerUpgrades = (taken: Map<string, number>, from: Upgrade[] = UPGRADES, random: () => number = Math.random): Upgrade[] => {
   const left = from.filter(one => (taken.get(one.id) ?? 0) < one.max)
@@ -51,9 +52,13 @@ export const offerUpgrades = (taken: Map<string, number>, from: Upgrade[] = UPGR
   return chosen
 }
 
-/** Three cards for the player. With the offer in hand one of them is always about defence. */
-export const playerCards = (taken: Map<string, number>, holdsOffer: boolean): Upgrade[] => {
-  const cards = offerUpgrades(taken, PLAYER_UPGRADES), [defence] = offerUpgrades(taken, DEFENCE_UPGRADES)
-  if (holdsOffer && defence && !cards.some(card => DEFENCE_UPGRADES.includes(card))) cards[cards.length - 1] = defence
-  return cards
+/** What helps to survive rather than to burn others out. */
+export const SURVIVAL_UPGRADES = [...UPGRADES.filter(({ id }) => id === 'health' || id === 'heal'), ...DEFENCE_UPGRADES]
+const ATTACK_UPGRADES = UPGRADES.filter(one => !SURVIVAL_UPGRADES.includes(one))
+
+/** Three cards for the player who has just reached this level. */
+export const playerCards = (taken: Map<string, number>, level: number, random: () => number = Math.random): Upgrade[] => {
+  const attack = offerUpgrades(taken, ATTACK_UPGRADES, random), survival = offerUpgrades(taken, SURVIVAL_UPGRADES, random)
+  const [first, second] = (level - 1) % SURVIVAL_LEVEL_EVERY ? [attack, survival] : [survival.slice(0, 2), attack]
+  return [...first, ...second].slice(0, 3)
 }
