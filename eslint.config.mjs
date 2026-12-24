@@ -1,0 +1,28 @@
+import { defineConfig, globalIgnores } from 'eslint/config'
+import vitals from 'eslint-config-next/core-web-vitals'
+import typescript from 'eslint-config-next/typescript'
+
+export default defineConfig([...vitals, ...typescript,
+  // Playwright has a use() of its own, it is not a hook.
+  { files: ['e2e/**'], rules: { 'react-hooks/rules-of-hooks': 'off' } },
+  {
+    files: ['src/**'],
+    rules: {
+      'complexity': ['error', 12],
+      'id-denylist': ['error', 'one', 'data', 'item', 'items', 'obj', 'res', 'tmp', 'val', 'mine'],
+      'id-length': ['error', { min: 2, properties: 'never', exceptions: ['x', 'y', 'a', 'b', 'i', '_'] }],
+      'max-len': ['error', { code: 140, ignoreStrings: true, ignoreTemplateLiterals: true }],
+      'max-lines': ['error', 300],
+      'max-params': ['error', 3],
+      'max-statements-per-line': ['error', { max: 1 }],
+      'no-nested-ternary': 'error',
+      'one-var': ['error', 'never'],
+    },
+  },
+  // Drawing helpers take coordinates the way the canvas API does.
+  { files: ['src/app/*/*/engine/art.ts'], rules: { 'max-params': 'off' } },
+  // Shared code knows nothing about the pages, see .agents/ARCHITECTURE.md.
+  { files: ['src/{components,i18n,lib}/**'], rules: { 'no-restricted-imports': ['error', { patterns: [{ regex: '(^@/|/)app/', message: 'A page may use shared code, not the other way round.' }] }] } },
+  // A page takes its own files by a relative path, so @/app is always another page.
+  { files: ['src/app/**'], rules: { 'no-restricted-imports': ['error', { patterns: [{ regex: '^@/app/', message: 'Needed by two pages: move it to components or lib.' }] }] } },
+  globalIgnores(['.next/**', 'out/**', 'next-env.d.ts'])])

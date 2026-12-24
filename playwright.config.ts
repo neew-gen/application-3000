@@ -7,8 +7,8 @@ export default defineConfig({
   testDir: './e2e',
   use: { baseURL: DEV },
   webServer: [
-    { command: 'npm run dev', url: DEV, reuseExistingServer: true },
-    { command: 'npm run play', url: BUILT, reuseExistingServer: true },
+    { command: 'npm run dev', url: `${DEV}/ru/`, reuseExistingServer: true },
+    { command: 'npm run play', url: `${BUILT}/ru/`, timeout: 120_000, reuseExistingServer: true },
   ],
   projects: [
     { name: 'built', testMatch: 'built.spec.ts', use: { ...devices['Desktop Chrome'], baseURL: BUILT } },

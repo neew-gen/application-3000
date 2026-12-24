@@ -5,7 +5,7 @@ const files = (await readdir('sessions').catch(() => [])).filter(name => name.en
 if (!files.length) console.log('No rounds yet: play with npm run dev or npm run play')
 const fixed = list => list.map(one => one.toFixed(0)).join(', ') || '-'
 for (const file of files) {
-  const { outcome, winner, news, seconds, held, wins, level, events } = JSON.parse(await readFile(`sessions/${file}`, 'utf8'))
+  const { outcome, winner, news, seconds, held, wins, rivalsBurnt = wins, level, events } = JSON.parse(await readFile(`sessions/${file}`, 'utf8'))
   const of = what => events.filter(one => one[1] === what), streaks = [], gaps = []
   let taken, lost
   for (const [at, what, details] of events) {
@@ -16,7 +16,7 @@ for (const file of files) {
   const hits = of('hit').map(one => one[2]), states = of('state').map(one => one[2])
   console.log(`\n${file.slice(0, 19)}  ${outcome === 'left' ? `left at ${seconds.toFixed(0)} s` : winner === 'Вы' ? 'WON' : `lost to ${winner}`}  ${news ?? ''}
   offer      ${held.toFixed(0)} s in total, streaks: ${fixed(streaks)}; got it back after: ${fixed(gaps)}
-  fight      ${wins} burnt, ${of('burn').filter(one => one[2].who === 'Вы').length} burnouts, ${hits.length} hits taken for ${hits.reduce((sum, one) => sum + one.damage, 0)} health, attackers on average ${(states.reduce((sum, one) => sum + one.attackers, 0) / (states.length || 1)).toFixed(1)}
+  fight      ${rivalsBurnt} burnt, ${of('burn').filter(one => one[2].who === 'Вы').length} burnouts, ${hits.length} hits taken for ${hits.reduce((sum, one) => sum + one.damage, 0)} health, attackers on average ${(states.reduce((sum, one) => sum + one.attackers, 0) / (states.length || 1)).toFixed(1)}
   level ${String(level).padEnd(4)} ${of('card').map(one => one[2]).join(', ') || '-'}
   skills     ${Object.entries(Object.groupBy(of('skill'), one => one[2])).map(([name, uses]) => `${name} ${uses.length}`).join(', ') || '-'}`)
 }

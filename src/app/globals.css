@@ -1,0 +1,27 @@
+/* Only the code: the whole project also holds links to files outside of it. */
+@import 'tailwindcss' source('..');
+
+@theme {
+  --font-sans: Arial, sans-serif;
+  --color-ink: #221c26;
+  --color-muted: #575b6b;
+  --color-page: #dfe4ee;
+  --color-brand: #e5303c;
+  --color-brand-dark: #c92531;
+  --color-quiet: #e8eaf1;
+  --color-quiet-dark: #d3d7e3;
+  --color-waiting: #9a9dab;
+  --color-highlight: #fff4b8;
+  --color-focus: #2b5fc4;
+}
+
+/* No keyboard and no mouse: the fight cannot be played. The same question is asked in useGame.ts. */
+@custom-variant phone (@media (pointer: coarse) and (not (any-pointer: fine)));
+
+@layer base {
+  html, body { height: 100%; }
+  /* A fight is full of clicks and swipes: they must not select the text or turn the page back. */
+  body { overflow: hidden; overscroll-behavior: none; user-select: none; background: var(--color-ink); color: var(--color-ink); }
+  button:not(:disabled) { cursor: pointer; }
+  :focus-visible { outline: 4px solid var(--color-focus); outline-offset: 3px; }
+}
