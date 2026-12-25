@@ -1,13 +1,17 @@
+import { makeSavedValue } from '../savedValue.ts'
+
+export const savedSound = makeSavedValue('sound')
+export const isSoundOn = () => savedSound.read() !== 'off'
+
 let context: AudioContext | undefined
-let isMuted = false
 let activeVoices = 0
 
-export const toggleSound = () => {
-  isMuted = !isMuted
-}
+export const toggleSound = () => savedSound.save(isSoundOn() ? 'off' : 'on')
 
 /** Browsers allow sound only after a click, so the start button calls this. */
 export const unlockSound = () => {
+  // A browser driven by a test plays in the background: nobody should hear it.
+  if (navigator.webdriver) return
   context ??= new AudioContext()
   void context.resume()
 }
@@ -15,7 +19,7 @@ export const unlockSound = () => {
 interface IBeep { from: number, to: number, seconds: number, wave: OscillatorType, volume: number }
 
 const beep = ({ from, to, seconds, wave, volume }: IBeep) => {
-  if (isMuted || !context) return
+  if (!isSoundOn() || !context) return
   const oscillator = context.createOscillator()
   const { gain } = connectGain(oscillator, context)
   const startAt = context.currentTime
@@ -47,6 +51,13 @@ export const sounds = {
     beep({ from: 520, to: 1040, seconds: 0.16, wave: 'triangle', volume: 0.12 })
     setTimeout(() => beep({ from: 780, to: 1560, seconds: 0.2, wave: 'triangle', volume: 0.1 }), 110)
   },
+  news: () => {
+    beep({ from: 660, to: 700, seconds: 0.12, wave: 'square', volume: 0.04 })
+    setTimeout(() => beep({ from: 880, to: 940, seconds: 0.18, wave: 'square', volume: 0.04 }), 130)
+  },
+  combo: () => [440, 660, 880, 1320].forEach((from, i) => {
+    setTimeout(() => beep({ from, to: from * 1.5, seconds: 0.22, wave: 'triangle', volume: 0.13 }), i * 90)
+  }),
   siren: () => beep({ from: 500, to: 900, seconds: 0.45, wave: 'square', volume: 0.035 }),
 }
 
@@ -92,7 +103,7 @@ const addGrowl = ({ voice, pitch, startAt, endAt }: IGrowl) => {
   growl.stop(endAt)
 }
 
-const canSpeak = (volume: number, isAngry: boolean) => !isMuted && volume >= 0.05 && (isAngry || activeVoices < MAX_VOICES)
+const canSpeak = (volume: number, isAngry: boolean) => !!isSoundOn() && volume >= 0.05 && (isAngry || activeVoices < MAX_VOICES)
 
 interface IVoice { pitch: number, volume?: number, isAngry?: boolean }
 

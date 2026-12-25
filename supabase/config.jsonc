@@ -1,0 +1,21 @@
+{
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  "project_id": "application-3000",
+  "api": { "enabled": true, "port": 54321, "schemas": ["public"], "extra_search_path": ["public"], "max_rows": 1000 },
+  "db": { "port": 54322, "shadow_port": 54320, "major_version": 17, "seed": { "enabled": false } },
+  "auth": {
+    "enabled": true,
+    "site_url": "http://localhost:5190",
+    "enable_signup": true,
+    "enable_anonymous_sign_ins": true,
+    "email": { "enabled": false },
+    // Only for this computer: every browser test is a new visitor.
+    "rate_limit": { "anonymous_users": 1000 }
+  },
+  "realtime": { "enabled": false },
+  "studio": { "enabled": false },
+  "local_smtp": { "enabled": false },
+  "storage": { "enabled": false },
+  "edge_runtime": { "enabled": false },
+  "analytics": { "enabled": false }
+}

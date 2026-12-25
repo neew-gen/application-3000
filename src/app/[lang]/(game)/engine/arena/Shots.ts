@@ -2,8 +2,8 @@ import type Phaser from 'phaser'
 import { Applicant, isBurntOut, type Actor } from '../actors.ts'
 import type { Arena } from '../Arena.ts'
 import { bubbleWidth } from '../art.ts'
-import { APPLICANT, WORLD } from '../config.ts'
-import { angleBetween, pointInDirection, type IPoint } from '../geometry.ts'
+import { ANGRY_SHIELD_DAMAGE, APPLICANT, BURN_EXPERIENCE, CHAIN_DISTANCE, CONTENDERS, LEECH_EVERY, MOST_HEALTH, WORLD } from '../config.ts'
+import { angleBetween, distance, pointInDirection, type IPoint } from '../geometry.ts'
 import { randomBetween, randomElement } from '../random.ts'
 import { canCollide } from '../rules.ts'
 import { sounds } from '../sound.ts'
@@ -13,6 +13,10 @@ interface IShot {
   image: Phaser.GameObjects.Image
   from: Actor
   target?: Actor
+  isHoming?: boolean
+  isFromBurst?: boolean
+  piercesLeft: number
+  pierced: Actor[]
   velocityX: number
   velocityY: number
   halfWidth: number
@@ -20,14 +24,18 @@ interface IShot {
   damage: number
   until: number
 }
-interface IThrow { from: Actor, to: IPoint, speed: number, target?: Actor }
-interface IHit { from: Actor, velocityX: number, damage: number }
+/** at: where the word starts, the hand of its author when it is not set. */
+interface IThrow { from: Actor, to: IPoint, speed: number, target?: Actor, at?: IPoint, isHoming?: boolean, isFromBurst?: boolean }
+interface IBurst { at: IPoint, by: Actor }
+interface IHit { from: Actor, velocityX: number, damage: number, isFromBurst?: boolean }
 
 const HAND_HEIGHT = 20
 const ANGLE_BETWEEN_WORDS = 0.16
 
 export class Shots {
   list: IShot[] = []
+  private bursts: IBurst[] = []
+  private nextLeechAt = 0
   private readonly arena: Arena
 
   constructor(arena: Arena) {
@@ -44,23 +52,29 @@ export class Shots {
     }
   }
 
-  throwWord({ from, to, speed, target }: IThrow, text: string) {
-    const { player, elapsedSeconds } = this.arena
-    const { wordSize, damage } = from.stats
+  throwWord({ from, to, speed, target, at, isHoming, isFromBurst }: IThrow, text: string) {
+    const { player, hr, elapsedSeconds } = this.arena
+    if (from !== hr) this.arena.applicationsThrown++
+    const { wordSize, damage, pierces } = from.stats
     const isPlayerShot = from === player
-    const angle = angleBetween({ x: from.x, y: from.y - HAND_HEIGHT }, to)
+    const start = at ?? { x: from.x, y: from.y - HAND_HEIGHT }
+    const angle = angleBetween(start, to)
     const velocityX = Math.cos(angle) * speed
     const key = bubbleKey(text, velocityX < 0 ? 1 : -1)
-    const image = place(this.arena.add.image(from.x + Math.sign(velocityX) * 40, from.y - HAND_HEIGHT, key), key)
+    const image = place(this.arena.add.image(start.x + Math.sign(velocityX) * 40, start.y, key), key)
     const scale = image.scale * this.wordScale(from) * wordSize
     image.setDepth(isPlayerShot ? 34 : 30).setScale(scale * 0.3)
     // Pale words belong to somebody else's duel and cannot hurt the player.
-    if (target && target !== player) image.setAlpha(0.45)
+    if (target && target !== player && !isPlayerShot) image.setAlpha(0.45)
     this.arena.tweens.add({ targets: image, scale, duration: 160, ease: 'Back.Out' })
     this.list.push({
       image,
       from,
       target,
+      isHoming,
+      isFromBurst,
+      piercesLeft: pierces,
+      pierced: [],
       velocityX,
       velocityY: Math.sin(angle) * speed,
       halfWidth: bubbleWidth(text) * scale,
@@ -74,9 +88,12 @@ export class Shots {
     const { everyone } = this.arena
     this.list = this.list.filter(shot => this.moveShot(shot, everyone, frameSeconds))
     this.collideWords()
+    // Only now: the list above is new, words added to it earlier would be lost.
+    for (const burst of this.bursts.splice(0)) this.burst(burst)
   }
 
-  hit({ from, velocityX, damage }: IHit, victim: Actor) {
+  hit(hit: IHit, victim: Actor) {
+    const { from, velocityX, damage } = hit
     const { player, hr, offer, elapsedSeconds } = this.arena
     const side = Math.sign(velocityX) || 1
     if (from === player || victim === player) sounds.hit()
@@ -86,14 +103,17 @@ export class Shots {
     }
     const damageWithEnvy = damage + offer.envyLevelOf(victim) - 1
     victim.health -= damageWithEnvy
+    if (from.stats.healsByHits) this.leech(from)
     if (victim === player) this.arena.log('hit', { by: from.name, damage: damageWithEnvy, health: victim.health })
-    if (victim instanceof Applicant) this.hurtApplicant(victim, from, side)
+    if (victim instanceof Applicant) this.hurtApplicant(victim, hit)
     else if (victim.health <= 0) this.arena.hrBehaviour.losePatience(from)
   }
 
-  burnOut(victim: Applicant, by: Actor) {
-    const { player, offer, speech, texts, levels, elapsedSeconds } = this.arena
+  /** Whoever is burnt out by words of a burst does not burst: otherwise one shot would clear the whole map. */
+  burnOut(victim: Applicant, by: Actor, canBurst = true) {
+    const { player, offer, speech, texts, elapsedSeconds } = this.arena
     if (victim.isPlayer || by === player) this.arena.log('burn', { who: victim.name, by: by.name })
+    const isHunting = !offer.isHeldBy(by)
     if (offer.isHeldBy(victim)) offer.passFromHolder(by)
     victim.health = 0
     victim.burnouts++
@@ -105,8 +125,10 @@ export class Shots {
       sounds.crumple()
       this.arena.cameras.main.shake(200, 0.006)
     }
+    if (canBurst && by.stats.burstWords) this.bursts.push({ at: { x: victim.x, y: victim.y }, by })
     this.rewardWinner(by)
-    levels.gainExperience(by)
+    this.teachWinner(by, victim, isHunting)
+    offer.calmEnvy(by)
   }
 
   private wordScale(from: Actor) {
@@ -117,21 +139,72 @@ export class Shots {
   private moveShot(shot: IShot, people: Actor[], frameSeconds: number) {
     const { elapsedSeconds } = this.arena
     const { image } = shot
+    if (shot.isHoming && shot.target) this.turnTo(shot, shot.target)
     image.x += shot.velocityX * frameSeconds
     image.y += shot.velocityY * frameSeconds
     const victim = people.find(actor => this.canHurt(shot, actor) && this.isTouching(shot, actor))
-    if (victim && elapsedSeconds < victim.shieldUntil) {
-      this.sendBack(shot, victim)
+    const decoy = this.touchedDecoy(shot)
+    const shielded = [victim, decoy].find(actor => actor && elapsedSeconds < actor.shieldUntil)
+    if (shielded) {
+      this.sendBack(shot, shielded)
       return true
     }
     if (victim) this.hit(shot, victim)
-    const isStillFlying = !victim && elapsedSeconds <= shot.until && image.y <= WORLD.ground - 10
+    const isStopped = (victim && !this.pierce(shot, victim)) || !!decoy
+    const isStillFlying = !isStopped && elapsedSeconds <= shot.until && image.y <= WORLD.ground - 10
     if (!isStillFlying) this.arena.tweens.add({ targets: image, scale: 0, angle: 30, duration: 120, onComplete: () => image.destroy() })
     return isStillFlying
   }
 
-  private canHurt({ from, target }: IShot, actor: Actor) {
-    if (actor === from || (target && actor !== target)) return false
+  private pierce(shot: IShot, victim: Actor) {
+    if (!shot.piercesLeft) return false
+    shot.piercesLeft--
+    shot.pierced.push(victim)
+    shot.isHoming = false
+    shot.target = undefined
+    return true
+  }
+
+  /** Words fly out of a burnt rival: around, or straight at others with the golden card "chain". */
+  private burst({ at, by }: IBurst) {
+    const { burstWords, chainsBursts } = by.stats
+    const others = chainsBursts ? this.rivalsAround(at, by) : []
+    for (let i = 0; i < burstWords; i++) {
+      const target = others.length ? others[i % others.length] : undefined
+      const to = target ?? pointInDirection(at, Math.PI * 2 * i / burstWords - Math.PI / 2, 500)
+      const word = { from: by, at, to, target, isHoming: !!target, isFromBurst: true, speed: APPLICANT.shotSpeed }
+      this.throwWord(word, randomElement(this.arena.texts.pitches))
+    }
+  }
+
+  private rivalsAround(at: IPoint, by: Actor) {
+    const { everyone, hr, offer } = this.arena
+    return everyone.filter(actor => actor !== by && !isBurntOut(actor) && distance(actor, at) < CHAIN_DISTANCE)
+      .filter(actor => actor !== hr || offer.isHeldBy(hr))
+  }
+
+  /** The golden card "leech". */
+  private leech(actor: Actor) {
+    const { elapsedSeconds } = this.arena
+    if (elapsedSeconds < this.nextLeechAt || isBurntOut(actor)) return
+    this.nextLeechAt = elapsedSeconds + LEECH_EVERY
+    actor.health = Math.min(actor.maxHealth, actor.health + 1)
+  }
+
+  private touchedDecoy(shot: IShot) {
+    const { decoy: { actor }, player } = this.arena
+    return actor && shot.from !== player && this.isTouching(shot, actor) ? actor : undefined
+  }
+
+  private turnTo(shot: IShot, target: IPoint) {
+    const speed = Math.hypot(shot.velocityX, shot.velocityY)
+    const angle = angleBetween(shot.image, target)
+    shot.velocityX = Math.cos(angle) * speed
+    shot.velocityY = Math.sin(angle) * speed
+  }
+
+  private canHurt({ from, target, pierced }: IShot, actor: Actor) {
+    if (actor === from || (target && actor !== target) || pierced.includes(actor)) return false
     return this.arena.elapsedSeconds >= actor.untouchableUntil && !isBurntOut(actor)
   }
 
@@ -139,13 +212,20 @@ export class Shots {
     return Math.abs(x - image.x) < hitbox.width / 2 + halfWidth * 0.7 && Math.abs(y - image.y) < hitbox.height / 2 + halfHeight
   }
 
-  private sendBack(shot: IShot, newOwner: Actor) {
+  private sendBack(shot: IShot, shielded: Actor) {
+    // The decoy fights for the player.
+    const newOwner = shielded === this.arena.decoy.actor ? this.arena.player : shielded
     const speed = Math.hypot(shot.velocityX, shot.velocityY) * 1.4
-    const angle = angleBetween(newOwner, shot.from)
+    const angle = angleBetween(shielded, shot.from)
     shot.velocityX = Math.cos(angle) * speed
     shot.velocityY = Math.sin(angle) * speed
+    const { angryShield } = newOwner.stats
+    shot.target = angryShield ? shot.from : undefined
+    shot.isHoming = angryShield
+    if (angryShield) shot.damage *= ANGRY_SHIELD_DAMAGE
     shot.from = newOwner
-    shot.target = undefined
+    shot.piercesLeft = newOwner.stats.pierces
+    shot.pierced = []
     shot.until = this.arena.elapsedSeconds + 1.5
     shot.image.setAlpha(1)
   }
@@ -180,17 +260,29 @@ export class Shots {
     if (a.from === player || b.from === player) sounds.clash()
   }
 
-  private hurtApplicant(victim: Applicant, from: Actor, side: number) {
+  private hurtApplicant(victim: Applicant, { from, velocityX, isFromBurst }: IHit) {
     const { hr, elapsedSeconds } = this.arena
-    victim.knock(side, elapsedSeconds, from === hr ? 320 : 150)
+    victim.knock(Math.sign(velocityX) || 1, elapsedSeconds, from === hr ? 320 : 150)
     // A short pause after a hit, so that a burst cannot take everything at once.
     if (victim.isPlayer) victim.untouchableUntil = elapsedSeconds + 0.35
-    if (victim.health <= 0) this.burnOut(victim, from)
+    if (victim.health <= 0) this.burnOut(victim, from, !isFromBurst)
+  }
+
+  /** Burning rivals out teaches more while somebody else has the offer. */
+  private teachWinner(winner: Actor, victim: Applicant, isHunting: boolean) {
+    const { player, hr, levels, speech, texts } = this.arena
+    if (winner === hr) {
+      levels.gainExperience(hr)
+      return
+    }
+    levels.gainExperience(winner, victim.isContender ? CONTENDERS.experience : BURN_EXPERIENCE[isHunting ? 'hunter' : 'holder'])
+    if (winner === player && isHunting) speech.say(player, texts.moreExperience, 1)
   }
 
   private rewardWinner(winner: Actor) {
     if (winner instanceof Applicant && !winner.isBurnt) {
-      winner.health = Math.min(winner.maxHealth, winner.health + APPLICANT.healPerRivalBurnt)
+      if (winner.stats.growsByBurns && winner.maxHealth < MOST_HEALTH) winner.stats.health++
+      winner.health = Math.min(winner.maxHealth, winner.health + winner.stats.healPerBurn)
     }
     if (winner !== this.arena.player) return
     this.arena.rivalsBurnt++

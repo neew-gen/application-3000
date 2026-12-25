@@ -1,6 +1,7 @@
 import type Phaser from 'phaser'
 import type { TGameTexts } from '@/i18n/ru'
 import * as art from './art.ts'
+import { COMBOS } from './combos.ts'
 import { PLATFORMS, VIEW } from './config.ts'
 import { HR_UPGRADES, UPGRADES, shoutOf } from './upgrades.ts'
 
@@ -108,6 +109,9 @@ const whitePhrases = (texts: TGameTexts) => [
   texts.sickLeave,
   texts.relocation,
   texts.direct,
+  ...COMBOS.map(({ id }) => shoutOf(id, texts)),
+  texts.lessEnvy,
+  texts.moreExperience,
 ]
 
 const bubbleTextures = (texts: TGameTexts): ITexture[] => {
@@ -124,11 +128,11 @@ const bubbleTextures = (texts: TGameTexts): ITexture[] => {
   }))
 }
 
-const cardTextures = ({ vacancies }: TGameTexts): ITexture[] => PLATFORMS.map(({ width, height }, index) => {
+const cardTextures = ({ vacancies, siteColor }: TGameTexts): ITexture[] => PLATFORMS.map(({ width, height }, index) => {
   const [title, note] = vacancies[index]
   return {
     key: `card:${index}`,
-    svg: art.vacancyCard({ width, height, title, note }),
+    svg: art.vacancyCard({ width, height, title, note, siteColor }),
     box: { x: -4, y: -4, width: width + 14, height: height + 16 },
     scale: 1,
   }
@@ -136,9 +140,10 @@ const cardTextures = ({ vacancies }: TGameTexts): ITexture[] => PLATFORMS.map(({
 
 const singleTextures = (texts: TGameTexts): ITexture[] => [
   { key: 'offer', svg: art.offer(texts.offer), box: { x: -50, y: -52, width: 100, height: 92 }, scale: 0.95 },
+  { key: 'benefits', svg: art.benefits(), box: { x: -40, y: -64, width: 80, height: 72 }, scale: 1.15 },
   { key: 'form', svg: art.testTaskForm(texts.taskTitle), box: { x: -66, y: -168, width: 132, height: 172 }, scale: 1 },
   { key: 'arrow', svg: art.playerArrow(), box: { x: -22, y: -28, width: 44, height: 34 }, scale: 0.8 },
-  { key: 'header', svg: art.header(texts.site), box: { x: 0, y: 0, width: VIEW.width, height: VIEW.header + 3 }, scale: 1 },
+  { key: 'header', svg: art.header(texts.site, texts.siteColor), box: { x: 0, y: 0, width: VIEW.width, height: VIEW.header + 3 }, scale: 1 },
   { key: 'pointer', svg: art.offerPointer(), box: { x: 0, y: -28, width: 42, height: 56 }, scale: 1 },
 ]
 

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+import { COMBOS } from './combos.ts'
 import { SICK_LEAVE } from './config.ts'
 import { DEFENCE_UPGRADES, HR_UPGRADES, PLAYER_UPGRADES, SURVIVAL_UPGRADES, UPGRADES, levelCost, offerUpgrades, playerCards, startingStats } from './upgrades.ts'
 
@@ -13,7 +14,7 @@ describe('upgrades', () => {
     assert.deepEqual(offerUpgrades(new Map(UPGRADES.map(upgrade => [upgrade.id, upgrade.max]))), [])
   })
   it('each one changes the stats', () => {
-    for (const upgrade of [...PLAYER_UPGRADES, ...HR_UPGRADES]) {
+    for (const upgrade of [...PLAYER_UPGRADES, ...HR_UPGRADES, ...COMBOS]) {
       const stats = startingStats()
       upgrade.apply(stats)
       assert.notDeepEqual(stats, startingStats(), upgrade.id)
@@ -33,6 +34,12 @@ describe('upgrades', () => {
     for (const { max, apply } of DEFENCE_UPGRADES) for (let i = 0; i < max; i++) apply(stats)
     assert.ok(stats.sickSeconds > SICK_LEAVE.seconds)
     assert.ok(stats.sickCooldown - stats.sickSeconds >= 1)
+  })
+  it('a golden card always comes when both of its parts are taken, and only once', () => {
+    for (const { id, parts } of COMBOS) {
+      const has = (...taken: string[]) => playerCards(new Map(taken.map(name => [name, 1])), 2).some(card => card.id === id)
+      assert.deepEqual([has(), has(parts[0]), has(parts[1]), has(...parts), has(...parts, id)], [false, false, false, true, false], id)
+    }
   })
   it('levels cost more and more', () => assert.deepEqual([1, 2, 3].map(levelCost), [2, 3, 4]))
 })

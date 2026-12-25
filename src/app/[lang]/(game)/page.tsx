@@ -1,11 +1,15 @@
 import { notFound } from 'next/navigation'
-import { PlayScreen } from './components/PlayScreen'
 import { dictionaryOf, isLanguage } from '@/i18n/languages'
+import { Menu } from './components/Menu'
+import { MenuPage } from './components/MenuPage'
+import { RotateWindow } from './components/RotateWindow'
 
-export default async function GamePage({ params }: PageProps<'/[lang]'>) {
+export default async function HomePage({ params }: PageProps<'/[lang]'>) {
   const { lang } = await params
   if (!isLanguage(lang)) notFound()
-  const { game, page } = dictionaryOf(lang)
-  // The key makes a new game for a new language: the words are drawn into its pictures.
-  return <PlayScreen key={lang} language={lang} texts={page} gameTexts={game} />
+  const { page, game } = dictionaryOf(lang)
+  return <>
+    <MenuPage language={lang} texts={page} page="" className="phone:portrait:hidden"><Menu language={lang} texts={page} upgrades={game.upgrades} /></MenuPage>
+    <RotateWindow language={lang} texts={page} />
+  </>
 }

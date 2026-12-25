@@ -1,21 +1,27 @@
 import { Applicant, isBurntOut, type Actor } from '../actors.ts'
 import type { Arena } from '../Arena.ts'
-import { APPLICANT, BOT_SKILL_EVERY, DIRECT, MAX_ATTACKERS, NEWCOMER_LEVEL_EVERY, PLATFORMS, PLAYER_PRIORITY_DISTANCE, RAGE, SIGHT_DISTANCE, SPAM, WORLD } from '../config.ts'
+import { APPLICANT, BOT_SKILL_EVERY, CONTENDERS, CONTENDER_LEVEL_EVERY, DIRECT, FEUD_DISTANCE, MAX_ATTACKERS, NEWCOMER_LEVEL_EVERY, PLATFORMS, PLAYER_PRIORITY_DISTANCE, RAGE, SIGHT_DISTANCE, SPAM, WORLD } from '../config.ts'
 import { byDistanceTo, clamp, distance, spotsAbovePlatforms } from '../geometry.ts'
 import { randomBetween, randomElement, randomInteger } from '../random.ts'
 import { crowdSize } from '../rules.ts'
 import { sounds } from '../sound.ts'
 
 const FIRST_BOTS_SECONDS = 8
+const NICKNAMED_SHARE = 0.5
+const IDLE_SPOTS = 5
 
 export class Bots {
   readonly list: Applicant[] = []
   private readonly arena: Arena
+  private readonly nicknames: string[]
   private nextNumber = 2
   private nextRageAt = 0
+  private calmUntil = 0
+  private readonly contenderReadyAt = [...CONTENDERS.firstAt]
 
   constructor(arena: Arena) {
     this.arena = arena
+    this.nicknames = arena.botNicknames.toSorted(() => Math.random() - 0.5)
   }
 
   update() {
@@ -25,35 +31,63 @@ export class Bots {
     for (const bot of this.list) if (!bot.isBurnt) this.steer(bot)
   }
 
+  calmDown(seconds: number) {
+    this.calmUntil = this.arena.elapsedSeconds + seconds
+    this.nextRageAt = Math.max(this.nextRageAt, this.calmUntil)
+    for (const bot of this.list) bot.furiousUntil = 0
+  }
+
   addNewcomer() {
-    const { texts, speech, levels, physicsZones, elapsedSeconds } = this.arena
+    this.addContenders()
+    const { texts, speech, elapsedSeconds } = this.arena
     if (this.list.length >= crowdSize(elapsedSeconds) - 1) return
-    const platform = this.newcomerPlatform()
-    const bot = new Applicant({
-      scene: this.arena,
-      name: `${texts.applicant}${this.nextNumber}`,
+    const bot = this.addBot({
+      name: this.newcomerNickname() ?? `${texts.applicant}${this.nextNumber}`,
       sheetId: String(this.nextNumber % texts.sheets.length),
-      x: platform.x + platform.width * Math.random(),
-      y: platform.y - 90,
-      isPlayer: false,
     })
     this.nextNumber += randomInteger(5, 60)
+    if (Math.random() < 0.35) speech.say(bot, randomElement(texts.pitches), 1.2)
+  }
+
+  private addContenders() {
+    const { texts, elapsedSeconds } = this.arena
+    texts.contenders.forEach((name, i) => {
+      if (this.list.some(bot => bot.name === name)) this.contenderReadyAt[i] = elapsedSeconds + CONTENDERS.backAfter
+      else if (elapsedSeconds >= this.contenderReadyAt[i]) this.addContender(i)
+    })
+  }
+
+  addContender(index: number) {
+    const { texts, levels, offer } = this.arena
+    const name = texts.contenders[index]
+    const contender = this.addBot({ name, sheetId: String(index), tint: CONTENDERS.tints[index] })
+    const mostSeconds = Math.max(0, ...[...offer.secondsHeld].filter(([holder]) => holder !== name).map(([, seconds]) => seconds))
+    for (let i = 0; i < Math.floor(mostSeconds / CONTENDER_LEVEL_EVERY); i++) levels.takeRandomUpgrade(contender)
+    return contender
+  }
+
+  private addBot(look: { name: string, sheetId: string, tint?: number }) {
+    const { levels, physicsZones, elapsedSeconds } = this.arena
+    const { x, y, width } = this.newcomerPlatform()
+    const bot = new Applicant({ ...look, scene: this.arena, x: x + width * Math.random(), y: y - 90, isPlayer: false })
     bot.nextShot = elapsedSeconds + randomBetween([0.8, 2])
     bot.nextSkill = elapsedSeconds + randomBetween(BOT_SKILL_EVERY) / 2
     const levelsGained = randomInteger(0, Math.floor(elapsedSeconds / NEWCOMER_LEVEL_EVERY))
     for (let i = 0; i < levelsGained; i++) levels.takeRandomUpgrade(bot)
     this.list.push(bot)
     physicsZones.push(bot.hitbox)
-    if (Math.random() < 0.35) speech.say(bot, randomElement(texts.pitches), 1.2)
+    return bot
   }
 
+  private newcomerNickname() { return Math.random() < NICKNAMED_SHARE ? this.nicknames.pop() : undefined }
+
   private newcomerPlatform() {
-    const { player, elapsedSeconds } = this.arena
+    const { player, offer, elapsedSeconds } = this.arena
     const isStart = elapsedSeconds < FIRST_BOTS_SECONDS
     const minDistance = isStart ? 600 : 950
     const farPlatforms = PLATFORMS.filter(({ x, y, width }) => distance({ x: x + width / 2, y }, player) > minDistance)
-    if (!isStart) return randomElement(farPlatforms)
-    return randomElement(farPlatforms.sort(byDistanceTo(player)).slice(0, 6))
+    // Behind the edge of the screen, but close to the fight: from the far end of the map nobody gets there alive.
+    return randomElement(farPlatforms.sort(byDistanceTo(isStart ? player : offer)).slice(0, 6))
   }
 
   private removeBurnt() {
@@ -73,7 +107,7 @@ export class Bots {
     if (elapsedSeconds < this.nextRageAt) return
     this.nextRageAt = elapsedSeconds + randomBetween(RAGE.every)
     this.arena.log('rage')
-    const furiousBots = this.list.filter(bot => !bot.isBurnt).sort(byDistanceTo(player)).slice(0, RAGE.bots)
+    const furiousBots = this.list.filter(bot => !bot.isBurnt && !bot.isContender).sort(byDistanceTo(player)).slice(0, RAGE.bots)
     furiousBots.forEach((bot, i) => {
       bot.furiousUntil = elapsedSeconds + RAGE.seconds
       bot.target = player
@@ -97,18 +131,21 @@ export class Bots {
   }
 
   private think(bot: Applicant) {
-    const { player, elapsedSeconds } = this.arena
-    bot.target = bot.isFurious ? player : this.chooseTarget(bot)
+    const { player, offer, decoy, elapsedSeconds } = this.arena
+    bot.target = decoy.lureOf(bot.isFurious ? player : this.chooseTarget(bot))
     bot.offset = randomInteger(180, 420) * (Math.random() < 0.5 ? -1 : 1)
     bot.nextThought = elapsedSeconds + randomBetween(bot.target ? [0.8, 1.6] : [2, 4])
-    if (!bot.target) bot.destination = randomElement(spotsAbovePlatforms(73))
+    // Nobody in sight: go where the offer is, otherwise a small crowd wanders along the edges of the map.
+    if (!bot.target) bot.destination = randomElement(spotsAbovePlatforms(73).sort(byDistanceTo(offer)).slice(0, IDLE_SPOTS))
     else if (Math.random() < 0.3) bot.jump()
   }
 
   private move(bot: Applicant) {
-    const { offer, elapsedSeconds } = this.arena
+    const { offer, randomEvents, elapsedSeconds } = this.arena
     const { target, destination } = bot
-    if (!offer.holder && distance(bot, offer) < SIGHT_DISTANCE) bot.goTo(offer.x, offer.y, elapsedSeconds)
+    const benefits = randomEvents.benefitsFor(bot)
+    if (!offer.holder && (bot.isContender || distance(bot, offer) < SIGHT_DISTANCE)) bot.goTo(offer.x, offer.y, elapsedSeconds)
+    else if (benefits) bot.goTo(benefits.x, benefits.y, elapsedSeconds)
     else if (target) bot.goTo(clamp(target.x + bot.offset, 60, WORLD.width - 60), target.y, elapsedSeconds)
     else bot.goTo(destination.x, destination.y, elapsedSeconds)
   }
@@ -120,23 +157,26 @@ export class Bots {
       this.useSkill(bot, target)
       return
     }
-    const to = { x: target.x + randomBetween([-50, 50]), y: target.y + randomBetween([-50, 50]) }
-    shots.throwVolley({ from: bot, to, speed: APPLICANT.botShotSpeed, target }, texts.pitches)
+    const { shotSpeed, spread } = bot.isContender ? CONTENDERS : { shotSpeed: APPLICANT.botShotSpeed, spread: 50 }
+    const to = { x: target.x + randomBetween([-spread, spread]), y: target.y + randomBetween([-spread, spread]) }
+    shots.throwVolley({ from: bot, to, speed: shotSpeed, target }, texts.pitches)
     bot.direction = target.x < bot.x ? -1 : 1
     const rageFactor = bot.isFurious ? RAGE.fireEvery : 1
     bot.nextShot = elapsedSeconds + randomBetween(APPLICANT.botFireEvery) * bot.stats.fireEvery * rageFactor
   }
 
   private useSkill(bot: Applicant, target: Actor) {
-    const { skills, elapsedSeconds } = this.arena
+    const { player, skills, elapsedSeconds } = this.arena
+    const isPlayerHidden = target === player && elapsedSeconds < this.calmUntil
     bot.nextSkill = elapsedSeconds + randomBetween(BOT_SKILL_EVERY) * bot.stats.directCooldown / DIRECT.cooldown
     bot.nextShot = elapsedSeconds + 1.2
-    if (Math.random() < 0.5) skills.startSpam(bot, () => target, SPAM.botWarning)
+    if (isPlayerHidden || Math.random() < 0.5) skills.startSpam(bot, () => target, SPAM.botWarning)
     else skills.startDirectJump({ from: bot, to: target, at: elapsedSeconds + DIRECT.botWarning })
   }
 
   private chooseTarget(bot: Applicant): Actor | undefined {
     const { hr, everyone, offer } = this.arena
+    if (bot.isContender && offer.holder && !offer.isHeldBy(bot)) return offer.holder
     const [target] = everyone
       .filter(actor => actor !== bot && !isBurntOut(actor) && (actor !== hr || offer.isHeldBy(hr)))
       .filter(actor => distance(actor, bot) < this.noticeDistance(actor) && this.countAttackers(actor, bot) < this.maxAttackers(actor))
@@ -150,8 +190,8 @@ export class Bots {
 
   private noticeDistance(actor: Actor) {
     const { offer, player } = this.arena
-    if (!offer.isHeldBy(actor)) return SIGHT_DISTANCE
-    return actor === player ? Infinity : SIGHT_DISTANCE * 1.6
+    if (offer.isHeldBy(actor)) return Infinity
+    return actor === player ? SIGHT_DISTANCE : FEUD_DISTANCE
   }
 
   private maxAttackers(actor: Actor) {

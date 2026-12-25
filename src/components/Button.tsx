@@ -1,7 +1,12 @@
-interface IProps extends React.ComponentProps<'button'> { look?: keyof typeof LOOKS }
+import { BUTTON_LOOKS } from './buttonLooks'
+import { KeyHint } from './KeyHint'
 
-const LOOKS = { main: 'bg-brand text-white hover:bg-brand-dark', quiet: 'bg-quiet text-ink hover:bg-quiet-dark' }
+interface IProps extends React.ComponentProps<'button'> { look?: keyof typeof BUTTON_LOOKS, hotkey?: string }
 
-export function Button({ look = 'main', className = '', ...rest }: IProps) {
-  return <button type="button" className={`rounded-[10px] px-7 py-3.5 text-xl font-bold disabled:cursor-wait disabled:bg-waiting ${LOOKS[look]} ${className}`} {...rest} />
+export function Button({ look = 'main', className = '', hotkey, children, ...rest }: IProps) {
+  return (
+    <button type="button" data-hotkey={hotkey} className={`${BUTTON_LOOKS[look]} ${className}`} {...rest}>
+      {children}{hotkey && <KeyHint hotkey={hotkey} />}
+    </button>
+  )
 }

@@ -3,25 +3,47 @@
 
 @theme {
   --font-sans: Arial, sans-serif;
+  --font-game: var(--font-dela, Arial), sans-serif;
   --color-ink: #221c26;
   --color-muted: #575b6b;
   --color-page: #dfe4ee;
+  --color-menu: #ffc928;
+  --color-sky: #7ccbf2;
+  /* The color of the job site, every language has its own: see siteColor in the texts. */
   --color-brand: #e5303c;
-  --color-brand-dark: #c92531;
+  /* Refusals and problems are red everywhere. */
+  --color-alarm: #e5303c;
+  --color-alarm-dark: #c92531;
   --color-quiet: #e8eaf1;
   --color-quiet-dark: #d3d7e3;
   --color-waiting: #9a9dab;
   --color-highlight: #fff4b8;
   --color-focus: #2b5fc4;
+  --animate-appear: appear 0.25s ease-out;
+  --animate-stamp: stamp 0.25s 0.35s ease-in backwards;
+
+  @keyframes appear {
+    from { opacity: 0; translate: 0 10px; }
+  }
+  @keyframes stamp {
+    from { opacity: 0; scale: 2.5; }
+  }
 }
 
-/* No keyboard and no mouse: the fight cannot be played. The same question is asked in useGame.ts. */
+/* No keyboard and no mouse: the game shows a joystick. The same question is asked in phone.ts. */
 @custom-variant phone (@media (pointer: coarse) and (not (any-pointer: fine)));
+/* A phone on its side. */
+@custom-variant short (@media (max-height: 500px));
+/* Nothing of the browser is on the screen. */
+@custom-variant filled (@media (display-mode: fullscreen) or (display-mode: standalone));
 
 @layer base {
   html, body { height: 100%; }
   /* A fight is full of clicks and swipes: they must not select the text or turn the page back. */
-  body { overflow: hidden; overscroll-behavior: none; user-select: none; background: var(--color-ink); color: var(--color-ink); }
+  body { overflow: hidden; overscroll-behavior: none; user-select: none; background: var(--color-page); color: var(--color-ink); }
   button:not(:disabled) { cursor: pointer; }
+  @media (prefers-reduced-motion: reduce) {
+    *, ::before, ::after { animation: none !important; transition: none !important; }
+  }
   :focus-visible { outline: 4px solid var(--color-focus); outline-offset: 3px; }
 }

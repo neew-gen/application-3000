@@ -3,6 +3,8 @@ import vitals from 'eslint-config-next/core-web-vitals'
 import typescript from 'eslint-config-next/typescript'
 
 export default defineConfig([...vitals, ...typescript,
+  // Here and not in tsconfig.json: the files Next generates would fail there.
+  { rules: { '@typescript-eslint/no-unused-vars': 'error' } },
   // Playwright has a use() of its own, it is not a hook.
   { files: ['e2e/**'], rules: { 'react-hooks/rules-of-hooks': 'off' } },
   {
@@ -25,4 +27,4 @@ export default defineConfig([...vitals, ...typescript,
   { files: ['src/{components,i18n,lib}/**'], rules: { 'no-restricted-imports': ['error', { patterns: [{ regex: '(^@/|/)app/', message: 'A page may use shared code, not the other way round.' }] }] } },
   // A page takes its own files by a relative path, so @/app is always another page.
   { files: ['src/app/**'], rules: { 'no-restricted-imports': ['error', { patterns: [{ regex: '^@/app/', message: 'Needed by two pages: move it to components or lib.' }] }] } },
-  globalIgnores(['.next/**', 'out/**', 'next-env.d.ts'])])
+  globalIgnores(['.next/**', 'out/**', 'next-env.d.ts', 'src/lib/database.types.ts'])])

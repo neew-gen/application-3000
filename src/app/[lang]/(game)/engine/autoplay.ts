@@ -1,16 +1,12 @@
 import type Phaser from 'phaser'
-import { isBurntOut } from './actors.ts'
 import type { Arena } from './Arena.ts'
-import { APPLICANT } from './config.ts'
-import { byDistanceTo, distance } from './geometry.ts'
+import { placings } from './rules.ts'
 
 interface IStrategy { isCamper: boolean, favouriteUpgrades: string[] }
 interface IRoundOptions extends IStrategy { seconds: number }
 interface IAutoplayOptions extends Partial<IRoundOptions> { fps?: number }
 
 const roundToTenth = (value: number) => Math.round(value * 10) / 10
-const randomSpread = () => (Math.random() - 0.5) * 120
-
 const chooseUpgrade = (arena: Arena, favouriteUpgrades: string[]) => {
   const { choices } = arena.levels
   if (!choices.length) return
@@ -47,25 +43,14 @@ const holdRunningKeys = (arena: Arena) => {
   arena.playerControl.keys.LEFT.isDown = velocityX < 0
 }
 
-const shootClosestRival = (arena: Arena) => {
-  const { player, hr, offer, elapsedSeconds } = arena
-  if (elapsedSeconds < player.nextShot) return
-  const [rival] = arena.everyone
-    .filter(actor => actor !== player && !isBurntOut(actor) && (actor !== hr || offer.isHeldBy(hr)))
-    .sort(byDistanceTo(player))
-  if (!rival || distance(player, rival) >= 600) return
-  const to = { x: rival.x + randomSpread(), y: rival.y + randomSpread() }
-  arena.shots.throwVolley({ from: player, to, speed: APPLICANT.shotSpeed }, arena.texts.pitches)
-  player.nextShot = elapsedSeconds + APPLICANT.fireEvery * player.stats.fireEvery * 1.3
-}
-
 const playFrame = (arena: Arena, { isCamper, favouriteUpgrades }: IStrategy) => {
   chooseUpgrade(arena, favouriteUpgrades)
   if (arena.player.isBurnt) return
-  if (arena.offer.isHeldBy(arena.player)) keepOffer(arena, isCamper)
+  const benefits = arena.randomEvents.benefitsFor(arena.player)
+  if (benefits && !isCamper) arena.player.goTo(benefits.x, benefits.y, arena.elapsedSeconds)
+  else if (arena.offer.isHeldBy(arena.player)) keepOffer(arena, isCamper)
   else chaseOffer(arena)
   holdRunningKeys(arena)
-  shootClosestRival(arena)
 }
 
 export const makeAutoplay = (game: Phaser.Game) => {
@@ -109,7 +94,7 @@ export const makeAutoplay = (game: Phaser.Game) => {
 
     const secondsWithOffer = (name: string) => roundToTenth(offer.secondsHeld.get(name) ?? 0)
     return {
-      winner: offer.lastHolderName,
+      winner: placings(offer.secondsHeld)[0].name,
       hrSeconds: secondsWithOffer('HR'),
       playerSeconds: secondsWithOffer(player.name),
       playerBurnouts,

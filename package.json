@@ -4,18 +4,23 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "db": "supabase start",
+    "db:types": "supabase gen types --schema public > src/lib/database.types.ts",
     "dev": "next dev --port 5190",
     "build": "next build",
     "preview": "serve out --listen 5191",
     "play": "npm run build && npm run preview",
     "typecheck": "next typegen && tsc --noEmit",
     "lint": "eslint .",
-    "sessions": "node scripts/sessions.mjs",
+    "images": "node scripts/images.mjs",
+    "sessions": "supabase db query --read-only --file scripts/sessions.sql",
     "test": "node --test \"src/**/*.test.ts\"",
+    "test:db": "supabase test db",
     "test:e2e": "playwright test",
     "check": "npm run typecheck && npm run lint && npm test && npm run test:e2e"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.121.0",
     "next": "16.5.3",
     "phaser": "^4.3.0",
     "react": "19.3.1",
@@ -32,6 +37,7 @@
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
     "serve": "^14.2.8",
+    "supabase": "^3.8.0",
     "tailwindcss": "4.3.5",
     "typescript": "npm:@typescript/typescript6@6.0.2"
   }

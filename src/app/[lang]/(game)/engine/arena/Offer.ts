@@ -2,7 +2,7 @@ import type Phaser from 'phaser'
 import { isBurntOut, type Actor, type TPhysicsZone } from '../actors.ts'
 import type { Arena } from '../Arena.ts'
 import { ENVY, HOLD_EXPERIENCE_EVERY, OFFER } from '../config.ts'
-import { distance } from '../geometry.ts'
+import { clamp, distance, type IPoint } from '../geometry.ts'
 import { randomBetween, randomElement } from '../random.ts'
 import { envyLevel } from '../rules.ts'
 import { sounds } from '../sound.ts'
@@ -10,11 +10,12 @@ import { HR_SCALE, place } from '../textures.ts'
 
 const WIDTH = 56
 const HEIGHT = 40
+/** Just below the next level: one burnout always takes a whole level away. */
+const MOST_ENVY_SECONDS = ENVY.every * ENVY.max - 0.01
 
 export class Offer {
   holder?: Actor
   receiver?: Actor
-  lastHolderName = ''
   readonly secondsHeld = new Map<string, number>()
   private readonly arena: Arena
   private readonly zone: TPhysicsZone
@@ -40,11 +41,18 @@ export class Offer {
     return Math.min(ENVY.max, envyLevel(actor.envySeconds, ENVY.every))
   }
 
+  /** Attack helps to defend: a rival burnt out by the holder takes one level of envy away. */
+  calmEnvy(holder: Actor) {
+    const { player, speech, texts } = this.arena
+    if (!this.isHeldBy(holder)) return
+    if (holder === player && this.envyLevelOf(player) > 1) speech.say(player, texts.lessEnvy, 1.2)
+    holder.envySeconds = Math.max(0, holder.envySeconds - ENVY.every)
+  }
+
   giveTo(actor: Actor) {
     const { hr, texts, speech, elapsedSeconds } = this.arena
     this.holder = actor
     this.receiver = undefined
-    this.lastHolderName = actor.name
     this.arena.log('offer', { to: actor.name })
     this.zone.body.enable = false
     hr.hasOffer = actor === hr
@@ -55,6 +63,11 @@ export class Offer {
     if (elapsedSeconds === 0) return
     sounds.offer()
     speech.say(actor, actor === hr ? texts.hrBack : texts.hired, 1.6)
+  }
+
+  lieAt({ x, y }: IPoint) {
+    this.fall(x, y)
+    this.zone.body.setVelocity(0, 0)
   }
 
   passFromHolder(nextOwner?: Actor) {
@@ -81,7 +94,7 @@ export class Offer {
   private updateEnvy(frameSeconds: number) {
     for (const actor of this.arena.everyone) {
       const change = this.isHeldBy(actor) ? frameSeconds : -frameSeconds
-      actor.envySeconds = Math.max(0, actor.envySeconds + change)
+      actor.envySeconds = clamp(actor.envySeconds + change, 0, MOST_ENVY_SECONDS)
     }
   }
 
@@ -91,7 +104,7 @@ export class Offer {
       this.zone.setPosition(holder.x + 50 * HR_SCALE, holder.feet - 138 * HR_SCALE)
       return
     }
-    this.zone.setPosition(holder.x, holder.feet - 200)
+    this.zone.setPosition(holder.x, holder.feet - 200 * holder.figureScale)
     this.arena.levels.gainExperience(holder, frameSeconds / HOLD_EXPERIENCE_EVERY)
   }
 

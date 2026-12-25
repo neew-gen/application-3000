@@ -1,6 +1,6 @@
 import type Phaser from 'phaser'
 import type { TDirection, THrPose, TLegsPose } from './art.ts'
-import { APPLICANT, HR as HR_NUMBERS, PLATFORMS, PLAYER_RAGE, RAGE } from './config.ts'
+import { APPLICANT, CONTENDERS, HR as HR_NUMBERS, PLATFORMS, PLAYER_RAGE, RAGE } from './config.ts'
 import { clamp, distance, type IPoint } from './geometry.ts'
 import { randomBetween, randomInteger } from './random.ts'
 import { chancePerFrame, damageStage, nextPlatform, redness } from './rules.ts'
@@ -36,6 +36,7 @@ export abstract class Actor {
   experience = 0
   nextHeal = 0
   envySeconds = 0
+  readonly figureScale: number = 1
   readonly takenUpgrades = new Map<string, number>()
   readonly voicePitch = 170 + Math.random() * 260
 
@@ -129,36 +130,53 @@ export abstract class Actor {
   private happens(chance: number) { return Math.random() < chancePerFrame(chance, Actor.frameSeconds) }
 }
 
-interface IApplicantOptions { scene: Phaser.Scene, name: string, sheetId: string, x: number, y: number, isPlayer: boolean }
+interface IApplicantOptions { scene: Phaser.Scene, name: string, sheetId: string, x: number, y: number, isPlayer: boolean, tint?: number }
+
+const addNameLabel = (scene: Phaser.Scene, name: string) => scene.add
+  .text(0, 0, name, { fontFamily: 'Arial, sans-serif', fontStyle: 'bold', color: '#ffffff', fontSize: 22 })
+  .setOrigin(0.5)
+  .setStroke('#221c26', 8)
+  .setResolution(2)
+  .setDepth(29)
 
 export class Applicant extends Actor {
   readonly stats: TStats = startingStats()
   readonly isPlayer: boolean
+  readonly isContender: boolean
+  override readonly figureScale: number
   health: number = APPLICANT.health
   burntUntil = 0
   furiousUntil = 0
   isFurious = false
   burnouts = 0
   private readonly sheetId: string
+  private readonly tint?: number
+  private readonly nameLabel?: Phaser.GameObjects.Text
   private readonly parts: Record<'wave' | 'legs' | 'body' | 'laptop', Phaser.GameObjects.Image>
   private readonly stepOffset = Math.random() * 10
 
-  constructor({ scene, name, sheetId, x, y, isPlayer }: IApplicantOptions) {
+  constructor({ scene, name, sheetId, x, y, isPlayer, tint }: IApplicantOptions) {
     super({ scene, name, x, y, width: 62, height: 146 })
     this.sheetId = sheetId
     this.isPlayer = isPlayer
-    if (!isPlayer) {
+    this.tint = tint
+    this.isContender = tint !== undefined
+    this.figureScale = this.isContender ? CONTENDERS.scale : 1
+    if (isPlayer) this.health = this.stats.health = APPLICANT.playerHealth
+    else if (this.isContender) this.becomeContender()
+    else {
       const [slowest, fastest] = APPLICANT.botSpeed
       this.stats.speed = randomInteger(slowest, fastest)
     }
     const playerDepth = isPlayer ? 20 : 0
-    const addPart = (key: string, depth: number) => place(scene.add.image(x, 0, key), key).setDepth(depth + playerDepth)
+    const addPart = (key: string, depth: number) => this.draw(scene.add.image(x, 0, key), key).setDepth(depth + playerDepth)
     this.parts = {
       wave: addPart('wave', 10),
       legs: addPart('legs:stand', 10),
       body: addPart(sheetKey(sheetId, 0, 1), 11),
       laptop: addPart('laptop', 12),
     }
+    if (this.isContender) this.nameLabel = addNameLabel(scene, name)
   }
 
   get isBurnt() { return this.burntUntil > 0 }
@@ -173,15 +191,29 @@ export class Applicant extends Actor {
     for (const part of [wave, legs, laptop]) part.setVisible(!this.isBurnt)
     for (const part of [wave, legs, body]) {
       if (this.isFurious && !this.isBurnt) part.setTint(FURIOUS_TINT)
-      else part.clearTint()
+      else if (this.tint === undefined) part.clearTint()
+      else part.setTint(this.tint)
     }
-    if (this.isBurnt) place(body, 'ball').setPosition(this.x, this.feet).setRotation(0)
+    this.nameLabel?.setVisible(!this.isBurnt).setPosition(this.x, this.feet + 16)
+    if (this.isBurnt) this.draw(body, 'ball').setPosition(this.x, this.feet).setRotation(0)
     else this.redrawMoving(time)
   }
 
   destroy() {
     super.destroy()
+    this.nameLabel?.destroy()
     for (const part of Object.values(this.parts)) part.destroy()
+  }
+
+  private becomeContender() {
+    const { health, damage, speed, fireEvery } = CONTENDERS
+    Object.assign(this.stats, { health, damage, speed, fireEvery })
+    this.health = health
+  }
+
+  private draw(part: Phaser.GameObjects.Image, key: string) {
+    place(part, key)
+    return part.setScale(part.scale * this.figureScale)
   }
 
   private legsPose(stepPhase: number): TLegsPose {
@@ -198,8 +230,8 @@ export class Applicant extends Actor {
     const tilt = clamp(this.hitbox.body.velocity.x / 3200, -0.12, 0.12) + swing * 0.04
     const isBlinking = time < this.untouchableUntil && Math.sin(time * 40) > 0
 
-    place(legs, `legs:${this.legsPose(stepPhase)}`).setPosition(this.x, this.feet)
-    place(body, sheetKey(this.sheetId, damageStage(this.healthPercent), this.direction))
+    this.draw(legs, `legs:${this.legsPose(stepPhase)}`).setPosition(this.x, this.feet)
+    this.draw(body, sheetKey(this.sheetId, damageStage(this.healthPercent), this.direction))
     for (const part of [wave, body, laptop]) part.setPosition(this.x, this.feet - bounce).setRotation(tilt)
     for (const part of [wave, legs, laptop]) part.setFlipX(this.direction < 0)
     for (const part of [wave, legs, body, laptop]) part.setAlpha(isBlinking ? 0.45 : 1)

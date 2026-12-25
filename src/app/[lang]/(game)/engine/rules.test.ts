@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { dictionaryOf } from '../../../../i18n/languages.ts'
-import { PLATFORMS, WORLD } from './config.ts'
+import { PLATFORMS, ROUND, WORLD } from './config.ts'
 import { chancePerFrame, crowdSize, canCollide, nextPlatform, damageStage, placings, redness, envyLevel } from './rules.ts'
 
 describe('crowdSize', () => {
-  it('starts one on one and grows to thirty', () => {
-    assert.deepEqual([0, 4, 5, 18, 30, 59].map(crowdSize), [1, 1, 3, 20, 30, 30])
+  it('starts one on one and grows to twenty', () => {
+    assert.deepEqual([0, 4, 5, 18, 30, 60, 89].map(crowdSize), [1, 1, 3, 9, 13, 20, 20])
   })
   it('never shrinks', () => {
-    for (let second = 1; second < 60; second++) assert.ok(crowdSize(second) >= crowdSize(second - 1))
+    for (let second = 1; second < ROUND.seconds; second++) assert.ok(crowdSize(second) >= crowdSize(second - 1))
   })
 })
 
@@ -19,9 +19,9 @@ describe('looks follow health', () => {
 })
 
 describe('placings', () => {
-  it('puts the last holder first even with less time, then sorts by time', () => {
-    const held = new Map([['HR', 60], ['Вы', 3], ['Кандидат', 20]])
-    assert.deepEqual(placings(held, 'Вы').map(({ name }) => name), ['Вы', 'HR', 'Кандидат'])
+  it('puts whoever held the offer the longest first', () => {
+    const held = new Map([['HR', 12], ['Вы', 25], ['Кандидат', 20]])
+    assert.deepEqual(placings(held).map(({ name }) => name), ['Вы', 'Кандидат', 'HR'])
   })
 })
 

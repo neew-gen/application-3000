@@ -2,21 +2,25 @@ import Phaser from 'phaser'
 import type { TGameTexts } from '@/i18n/ru'
 import { Actor, Applicant, Recruiter, type TPhysicsZone } from './actors.ts'
 import { Bots } from './arena/Bots.ts'
+import { Decoy } from './arena/Decoy.ts'
 import { HrBehaviour } from './arena/HrBehaviour.ts'
 import { Hud } from './arena/Hud.ts'
 import { Levels } from './arena/Levels.ts'
 import { Offer } from './arena/Offer.ts'
+import { openRound, type TOpening } from './arena/openRound.ts'
 import { PlayerControl } from './arena/PlayerControl.ts'
+import { RandomEvents } from './arena/RandomEvents.ts'
+import { Ram } from './arena/Ram.ts'
 import { Shots } from './arena/Shots.ts'
 import { Skills } from './arena/Skills.ts'
 import { Speech } from './arena/Speech.ts'
-import { PLATFORMS, ROUND, VIEW, WORLD } from './config.ts'
+import { PLATFORMS, ROUND, THUMB_ROOM, VIEW, WORLD } from './config.ts'
+import { addFloors, drawMap, type ICard } from './map.ts'
 import type { IRoundLog } from './recorder.ts'
 import { placings, type IRoundResult } from './rules.ts'
 import { sounds } from './sound.ts'
-import { place } from './textures.ts'
 
-export interface IRoundEnd { results: IRoundResult[], winner: string, winnerIs: 'player' | 'hr' | 'bot', rivalsBurnt: number }
+export interface IRoundEnd { results: IRoundResult[], winner: string, winnerIs: 'player' | 'hr' | 'bot', rivalsBurnt: number, level: number }
 
 const { BLUR, HIDDEN } = Phaser.Core.Events
 const LONGEST_FRAME_MS = 50
@@ -24,32 +28,44 @@ const SHORTEST_LOGGED_ROUND = 3
 
 export class Arena extends Phaser.Scene {
   readonly texts: TGameTexts
+  readonly isOnPhone: boolean
   elapsedSeconds = 0
+  /** By everybody, only the HR does not apply. */
+  applicationsThrown = 0
   rivalsBurnt = 0
+  botNicknames: string[] = []
   isOver = false
   isPaused = false
+  /** Random when it is not set. */
+  opening?: TOpening
   player!: Applicant
   hr!: Recruiter
   bots!: Bots
+  decoy!: Decoy
   hrBehaviour!: HrBehaviour
   hud!: Hud
   levels!: Levels
   offer!: Offer
   playerControl!: PlayerControl
+  ram!: Ram
+  randomEvents!: RandomEvents
   shots!: Shots
   skills!: Skills
   speech!: Speech
   physicsZones: TPhysicsZone[] = []
+  cards: ICard[] = []
   private loggedSecondsLeft?: number
   private logEvents: IRoundLog['events'] = []
 
-  constructor(texts: TGameTexts) {
+  constructor(texts: TGameTexts, isOnPhone: boolean) {
     super('arena')
     this.texts = texts
+    this.isOnPhone = isOnPhone
   }
 
   create() {
     this.elapsedSeconds = 0
+    this.applicationsThrown = 0
     this.rivalsBurnt = 0
     this.isOver = false
     this.isPaused = false
@@ -57,12 +73,14 @@ export class Arena extends Phaser.Scene {
     this.loggedSecondsLeft = undefined
     this.logEvents = []
 
-    this.drawMap()
-    this.addFloors()
+    const images = drawMap(this, this.texts)
+    const floors = addFloors(this, this.physicsZones, () => this.elapsedSeconds)
+    this.cards = PLATFORMS.map((platform, i) => ({ ...platform, image: images[i], floor: floors[i] }))
     this.hr = new Recruiter(this)
     this.player = new Applicant({ scene: this, name: this.texts.you, sheetId: 'you', x: 1960, y: 1200, isPlayer: true })
     this.physicsZones.push(this.hr.hitbox, this.player.hitbox)
-    this.cameras.main.setBounds(0, -VIEW.header, WORLD.width, WORLD.height + VIEW.header)
+    const { side, bottom } = this.isOnPhone ? THUMB_ROOM : { side: 0, bottom: 0 }
+    this.cameras.main.setBounds(-side, -VIEW.header, WORLD.width + side * 2, WORLD.height + VIEW.header + bottom)
     this.cameras.main.startFollow(this.player.hitbox, false, 0.12, 0.12)
 
     this.speech = new Speech(this)
@@ -70,12 +88,15 @@ export class Arena extends Phaser.Scene {
     this.shots = new Shots(this)
     this.skills = new Skills(this)
     this.bots = new Bots(this)
+    this.decoy = new Decoy(this)
     this.hrBehaviour = new HrBehaviour(this)
     this.playerControl = new PlayerControl(this)
     this.offer = new Offer(this)
+    this.ram = new Ram(this)
+    this.randomEvents = new RandomEvents(this)
     this.hud = new Hud(this)
 
-    this.offer.giveTo(this.hr)
+    openRound(this, this.opening)
     this.speech.say(this.player, this.texts.hello, 2.2)
     this.listenToGame()
   }
@@ -90,8 +111,10 @@ export class Arena extends Phaser.Scene {
     this.playerControl.update()
     this.hrBehaviour.update()
     this.bots.update()
+    this.randomEvents.update()
     this.levels.healEveryone()
     this.skills.update()
+    this.ram.update()
     this.shots.update(frameSeconds)
     this.hrBehaviour.dropTestTasks()
     this.offer.update(frameSeconds)
@@ -106,7 +129,7 @@ export class Arena extends Phaser.Scene {
     this.isPaused = true
     this.log('pause')
     this.stopTime()
-    this.game.events.emit('paused')
+    this.game.events.emit('paused', [...this.player.takenUpgrades.keys()])
   }
 
   resume() {
@@ -150,37 +173,9 @@ export class Arena extends Phaser.Scene {
 
   private redraw() {
     for (const actor of this.everyone) actor.redraw(this.elapsedSeconds)
+    this.decoy.actor?.redraw(this.elapsedSeconds)
     this.speech.redraw()
     this.hud.redraw()
-  }
-
-  private drawMap() {
-    const { sections, footer } = this.texts
-    const fontFamily = 'Arial, sans-serif'
-    sections.forEach((title, i) => {
-      const x = 800 + (i % 3) * 1600
-      const y = 480 + Math.floor(i / 3) * 900
-      this.add.text(x, y, title, { fontFamily, fontStyle: 'bold', fontSize: 210, color: '#d3dae8' }).setOrigin(0.5)
-    })
-    PLATFORMS.forEach(({ x, y }, i) => place(this.add.image(x, y, `card:${i}`), `card:${i}`))
-    this.add.rectangle(WORLD.width / 2, WORLD.ground + 50, WORLD.width + 20, 100, 0x3a3444).setStrokeStyle(6, 0x221c26)
-    this.add.text(40, WORLD.ground + 14, footer, { fontFamily, fontSize: 17, color: '#a9a3b5' }).setResolution(2)
-  }
-
-  private addFloors() {
-    this.physics.world.setBounds(0, 0, WORLD.width, WORLD.ground, true, true, true, true)
-    const floors = PLATFORMS.map(({ x, y, width }) => {
-      const floor = this.add.zone(x + width / 2, y + 8, width, 16)
-      this.physics.add.existing(floor, true)
-      return floor
-    })
-    this.physics.add.collider(this.physicsZones, floors, undefined, (zone, floor) => {
-      const { body } = zone as TPhysicsZone
-      const actor = (zone as TPhysicsZone).getData('actor') as Actor | undefined
-      const floorTop = (floor as TPhysicsZone).body.top
-      const wasAbove = body.prev.y + body.height <= floorTop + 6
-      return body.velocity.y >= 0 && wasAbove && this.elapsedSeconds >= (actor?.dropUntil ?? 0)
-    })
   }
 
   private updateClock() {
@@ -211,17 +206,20 @@ export class Arena extends Phaser.Scene {
     this.isOver = true
     this.playerControl.releaseKeyboard()
     this.physics.pause()
-    const { holder, receiver, lastHolderName, secondsHeld } = this.offer
-    const winner = (holder ?? receiver)?.name ?? lastHolderName
-    for (const name of [this.hr.name, this.player.name, winner]) secondsHeld.set(name, secondsHeld.get(name) ?? 0)
+    const { secondsHeld } = this.offer
+    for (const name of [this.hr.name, this.player.name]) secondsHeld.set(name, secondsHeld.get(name) ?? 0)
+    const results = placings(secondsHeld)
+    const winner = results[0].name
+    const winnerIs = this.kindOf(winner)
     const round: IRoundEnd = {
-      results: placings(secondsHeld, winner),
+      results,
       winner,
-      winnerIs: this.kindOf(winner),
+      winnerIs,
       rivalsBurnt: this.rivalsBurnt,
+      level: this.player.level,
     }
     this.game.events.emit('round-end', round)
-    this.sendLog('finished', winner)
+    this.sendLog('finished', { winner, winnerIs })
   }
 
   private kindOf(name: string): IRoundEnd['winnerIs'] {
@@ -229,10 +227,10 @@ export class Arena extends Phaser.Scene {
     return name === this.player.name ? 'player' : 'bot'
   }
 
-  private sendLog(outcome: IRoundLog['outcome'], winner?: string) {
+  private sendLog(outcome: IRoundLog['outcome'], result?: Pick<IRoundLog, 'winner' | 'winnerIs'>) {
     const log: IRoundLog = {
       outcome,
-      winner,
+      ...result,
       seconds: this.elapsedSeconds,
       held: this.offer.secondsHeld.get(this.player.name) ?? 0,
       rivalsBurnt: this.rivalsBurnt,

@@ -46,7 +46,7 @@ export class Speech {
         continue
       }
       const halfWidth = image.displayWidth / 2
-      const heightAboveFeet = this.arena.offer.isHeldBy(actor) ? 262 : 224
+      const heightAboveFeet = (this.arena.offer.isHeldBy(actor) ? 262 : 224) * actor.figureScale
       image.setPosition(clamp(actor.x + 40, halfWidth, WORLD.width - halfWidth), Math.max(actor.feet - heightAboveFeet, 30))
     }
   }

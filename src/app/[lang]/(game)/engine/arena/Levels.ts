@@ -1,6 +1,7 @@
 import { isBurntOut, type Actor } from '../actors.ts'
 import type { Arena } from '../Arena.ts'
 import { HR_EXPERIENCE } from '../config.ts'
+import { isCombo } from '../combos.ts'
 import { sounds } from '../sound.ts'
 import { HR_UPGRADES, UPGRADES, levelCost, offerUpgrades, playerCards, shoutOf, type IUpgrade } from '../upgrades.ts'
 
@@ -16,8 +17,18 @@ export class Levels {
     if (!actor.hitbox.active) return
     actor.experience += amount
     const cost = levelCost(actor.level)
-    if (actor.experience < cost) return
+    // The cards on the screen first, the experience waits.
+    if (actor.experience < cost || (actor === this.arena.player && this.choices.length)) return
     actor.experience -= cost
+    if (actor === this.arena.player) {
+      actor.level++
+      this.offerCards(actor.level)
+    }
+    else this.improveAndShout(actor)
+  }
+
+  /** Out of turn: the level stays the same. */
+  giveUpgrade(actor: Actor) {
     if (actor === this.arena.player) this.offerCards()
     else this.improveAndShout(actor)
   }
@@ -33,11 +44,16 @@ export class Levels {
   choose(id: string) {
     const chosen = this.choices.find(upgrade => upgrade.id === id)
     if (!chosen) return
-    this.arena.player.applyUpgrade(chosen)
+    const { player, speech, texts } = this.arena
+    player.applyUpgrade(chosen)
     this.arena.log('card', id)
     this.choices = []
     this.arena.startTime()
-    this.arena.game.events.emit('level-chosen')
+    if (isCombo(chosen.id)) {
+      speech.say(player, shoutOf(chosen.id, texts), 2)
+      sounds.combo()
+    }
+    this.arena.game.events.emit('level-chosen', chosen.id)
   }
 
   healEveryone() {
@@ -56,14 +72,13 @@ export class Levels {
     if (upgrade) speech.say(actor, shoutOf(upgrade.id, texts, actor === hr), 1.6)
   }
 
-  private offerCards() {
+  private offerCards(newLevel?: number) {
     const { player } = this.arena
-    player.level++
     this.choices = playerCards(player.takenUpgrades, player.level)
     if (!this.choices.length) return
     this.arena.log('cards', this.choices.map(({ id }) => id))
     this.arena.stopTime()
     sounds.offer()
-    this.arena.game.events.emit('level-up', this.choices, player.level)
+    this.arena.game.events.emit('level-up', this.choices, [...player.takenUpgrades.keys()], newLevel)
   }
 }

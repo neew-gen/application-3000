@@ -23,9 +23,10 @@ export const envyLevel = (secondsWithOffer: number, secondsPerLevel: number): nu
 
 export interface IRoundResult { name: string, seconds: number }
 
-export const placings = (secondsWithOffer: Map<string, number>, winner: string): IRoundResult[] => [...secondsWithOffer]
+/** Whoever held the offer the longest wins, no matter who has it at the end. */
+export const placings = (secondsWithOffer: Map<string, number>): IRoundResult[] => [...secondsWithOffer]
   .map(([name, seconds]) => ({ name, seconds }))
-  .sort((a, b) => Number(b.name === winner) - Number(a.name === winner) || b.seconds - a.seconds)
+  .sort((a, b) => b.seconds - a.seconds)
 
 interface IFlyingWord<Person> { from: Person, target?: Person }
 

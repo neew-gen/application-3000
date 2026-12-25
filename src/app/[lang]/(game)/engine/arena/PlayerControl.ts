@@ -1,19 +1,22 @@
 import type Phaser from 'phaser'
 import { isBurntOut, type Actor } from '../actors.ts'
 import type { Arena } from '../Arena.ts'
-import { AIM_ASSIST_DISTANCE, APPLICANT, PLAYER_RAGE, RAGE, SIGHT_DISTANCE } from '../config.ts'
+import { APPLICANT, AUTO_AIM_DISTANCE, PLAYER_RAGE, RAGE } from '../config.ts'
 import { byDistanceTo, distance, spotsAbovePlatforms, type IPoint } from '../geometry.ts'
 import { randomElement } from '../random.ts'
-import { sounds, toggleSound } from '../sound.ts'
+import { sounds } from '../sound.ts'
 
-const KEY_NAMES = 'LEFT,RIGHT,UP,DOWN,A,D,W,S,F,ENTER,SPACE,Q,E'
+const KEY_NAMES = 'LEFT,RIGHT,UP,DOWN,A,D,W,S,SPACE,Q,E'
+
+/** What the stick does on a phone, written by Joystick.tsx. */
+export interface ITouch { side: -1 | 0 | 1, isDown: boolean }
+const NO_TOUCH: ITouch = { side: 0, isDown: false }
 
 export class PlayerControl {
   readonly keys: Record<string, Phaser.Input.Keyboard.Key>
+  touch = NO_TOUCH
   private readonly arena: Arena
   private readonly keyboard: Phaser.Input.Keyboard.KeyboardPlugin
-  /** A click can start and end between two frames, so it is remembered until the shot. */
-  private pendingShot?: 'mouse' | 'key'
 
   constructor(arena: Arena) {
     this.arena = arena
@@ -31,19 +34,32 @@ export class PlayerControl {
       return
     }
     const { LEFT, RIGHT, A, D } = this.keys
-    player.run(Number(RIGHT.isDown || D.isDown) - Number(LEFT.isDown || A.isDown), elapsedSeconds)
+    player.run(this.touch.side || Number(RIGHT.isDown || D.isDown) - Number(LEFT.isDown || A.isDown), elapsedSeconds)
     if (this.isDownHeld) player.dropUntil = elapsedSeconds + 0.25
-    if (this.wantsToShoot && elapsedSeconds >= player.nextShot) this.shoot()
+    if (elapsedSeconds >= player.nextShot) this.shoot()
   }
 
+  get seesRival() { return !!this.closestRival() }
+
+  /** The words choose the closest rival themselves, on a computer and on a phone. */
   aim(): IPoint {
-    const { x, y } = this.arena.input.activePointer
-    const hasMouseMoved = Boolean(x || y)
-    return hasMouseMoved ? this.aimWithMouse() : this.aimInFront()
+    const { player } = this.arena
+    const rival = this.closestRival()
+    return rival ? this.aimAhead(rival) : { x: player.x + player.direction * 400, y: player.y }
+  }
+
+  jump() {
+    if (this.canMove && !this.isDownHeld && this.arena.player.jump()) sounds.jump()
+  }
+
+  /** Down in the middle of a jump: people press it together with the space, and either may come first. */
+  stopRising() {
+    const { body } = this.arena.player.hitbox
+    if (this.canMove && body.velocity.y < 0) body.setVelocityY(0)
   }
 
   captureKeyboard() {
-    this.pendingShot = undefined
+    this.touch = NO_TOUCH
     // The keys were released while another window was open, the keyboard has to forget them.
     this.keyboard.resetKeys()
     this.keyboard.enableGlobalCapture()
@@ -52,63 +68,26 @@ export class PlayerControl {
   /** The windows are ordinary pages: Enter and space have to reach their buttons. */
   releaseKeyboard() { this.keyboard.disableGlobalCapture() }
 
-  private get isDownHeld() { return this.keys.DOWN.isDown || this.keys.S.isDown }
-  private get isShootingWithMouse() { return this.arena.input.activePointer.isDown || this.pendingShot === 'mouse' }
-  private get wantsToShoot() {
-    return this.isShootingWithMouse || Boolean(this.pendingShot) || this.keys.F.isDown || this.keys.ENTER.isDown
-  }
-
+  private get isDownHeld() { return this.touch.isDown || this.keys.DOWN.isDown || this.keys.S.isDown }
   private get canMove() { return this.arena.isRunning && !this.arena.player.isBurnt }
 
   private listenToKeys() {
-    const { arena, keys, keyboard } = this
+    const { arena, keys } = this
     for (const name of ['UP', 'W', 'SPACE']) keys[name].on('down', () => this.jump())
     for (const name of ['DOWN', 'S']) keys[name].on('down', () => this.stopRising())
-    for (const name of ['F', 'ENTER']) keys[name].on('down', () => this.rememberShot('key'))
-    arena.input.on('pointerdown', () => this.rememberShot('mouse'))
     keys.Q.on('down', () => arena.skills.use('Q'))
     keys.E.on('down', () => arena.skills.use('E'))
-    keyboard.on('keydown-M', toggleSound)
-    keyboard.on('keydown-ESC', () => arena.isPaused ? arena.resume() : arena.pause())
   }
 
-  private rememberShot(source: 'mouse' | 'key') { this.pendingShot = source }
-
-  private jump() {
-    if (this.canMove && !this.isDownHeld && this.arena.player.jump()) sounds.jump()
-  }
-
-  /** Down in the middle of a jump: people press it together with the space, and either may come first. */
-  private stopRising() {
-    const { body } = this.arena.player.hitbox
-    if (this.canMove && body.velocity.y < 0) body.setVelocityY(0)
-  }
-
+  /** The words fly by themselves while there is somebody to throw them at. */
   private shoot() {
     const { player, shots, texts, elapsedSeconds } = this.arena
-    const to = this.isShootingWithMouse ? this.aimWithMouse() : this.aimInFront()
-    if (this.isShootingWithMouse) player.direction = to.x < player.x ? -1 : 1
+    if (!this.seesRival) return
+    const to = this.aim()
+    player.direction = to.x < player.x ? -1 : 1
     shots.throwVolley({ from: player, to, speed: APPLICANT.shotSpeed }, texts.pitches)
     player.nextShot = elapsedSeconds + APPLICANT.fireEvery * player.stats.fireEvery * (player.isFurious ? RAGE.fireEvery : 1)
-    this.pendingShot = undefined
     sounds.shot()
-  }
-
-  private aimWithMouse(): IPoint {
-    const { x, y } = this.arena.input.activePointer
-    const mouse = this.arena.cameras.main.getWorldPoint(x, y)
-    const [rival] = this.visibleRivals()
-      .filter(actor => distance(actor, mouse) < AIM_ASSIST_DISTANCE)
-      .sort(byDistanceTo(mouse))
-    return rival ? this.aimAhead(rival) : mouse
-  }
-
-  private aimInFront(): IPoint {
-    const { player } = this.arena
-    const [rival] = this.visibleRivals()
-      .filter(({ x }) => Math.sign(x - player.x) === player.direction)
-      .sort(byDistanceTo(player))
-    return rival ? this.aimAhead(rival) : { x: player.x + player.direction * 400, y: player.y }
   }
 
   private aimAhead(rival: Actor): IPoint {
@@ -118,9 +97,12 @@ export class PlayerControl {
     return { x: rival.x + velocity.x * flightSeconds, y: rival.y + verticalShift }
   }
 
-  private visibleRivals() {
-    const { everyone, player } = this.arena
-    return everyone.filter(actor => actor !== player && !isBurntOut(actor) && distance(actor, player) < SIGHT_DISTANCE)
+  private closestRival(): Actor | undefined { return this.rivalsAround().sort(byDistanceTo(this.arena.player))[0] }
+
+  private rivalsAround() {
+    const { everyone, player, hr, offer } = this.arena
+    return everyone.filter(actor => actor !== player && !isBurntOut(actor) && (actor !== hr || offer.isHeldBy(hr)))
+      .filter(actor => distance(actor, player) < AUTO_AIM_DISTANCE)
   }
 
   private revive() {

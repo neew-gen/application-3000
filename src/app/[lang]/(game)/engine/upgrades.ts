@@ -1,4 +1,5 @@
 import type { TGameTexts } from '@/i18n/ru'
+import { readyCombo } from './combos.ts'
 import { APPLICANT, DIRECT, HR, RELOCATION, SICK_LEAVE, SPAM, SURVIVAL_LEVEL_EVERY } from './config.ts'
 
 export const startingStats = () => ({
@@ -15,6 +16,17 @@ export const startingStats = () => ({
   sickSeconds: SICK_LEAVE.seconds,
   sickCooldown: SICK_LEAVE.cooldown,
   moveCooldown: RELOCATION.cooldown,
+  endlessSpam: false,
+  angryShield: false,
+  stealingJump: false,
+  leavesDecoy: false,
+  pierces: 0,
+  burstWords: 0,
+  healPerBurn: APPLICANT.healPerBurn,
+  chainsBursts: false,
+  rams: false,
+  healsByHits: false,
+  growsByBurns: false,
 })
 export type TStats = ReturnType<typeof startingStats>
 export const hrStats = (): TStats => ({ ...startingStats(), health: HR.health, speed: HR.speed })
@@ -41,7 +53,15 @@ export const DEFENCE_UPGRADES: IUpgrade[] = [
   { id: 'chronic', max: 1, apply: stats => { stats.sickCooldown /= 1.5 } },
   { id: 'move', max: 1, apply: stats => { stats.moveCooldown /= 2 } },
 ]
-export const PLAYER_UPGRADES = [...UPGRADES, ...DEFENCE_UPGRADES]
+/** The crowd does not get these: ten bursting bots would fill the screen. */
+const PLAYER_ATTACK_UPGRADES: IUpgrade[] = [
+  { id: 'pierce', max: 2, apply: stats => { stats.pierces += 1 } },
+  { id: 'burst', max: 2, apply: stats => { stats.burstWords += 5 } },
+]
+const PLAYER_SURVIVAL_UPGRADES: IUpgrade[] = [
+  { id: 'feast', max: 2, apply: stats => { stats.healPerBurn += 2 } },
+]
+export const PLAYER_UPGRADES = [...UPGRADES, ...DEFENCE_UPGRADES, ...PLAYER_ATTACK_UPGRADES, ...PLAYER_SURVIVAL_UPGRADES]
 
 export const HR_UPGRADES: IUpgrade[] = [
   { id: 'health', max: 3, apply: stats => { stats.health += 4 } },
@@ -75,13 +95,14 @@ export const offerUpgrades = (
   return offered
 }
 
-export const SURVIVAL_UPGRADES = [...UPGRADES.filter(({ id }) => id === 'health' || id === 'heal'), ...DEFENCE_UPGRADES]
-const ATTACK_UPGRADES = UPGRADES.filter(upgrade => !SURVIVAL_UPGRADES.includes(upgrade))
+export const SURVIVAL_UPGRADES = [...UPGRADES.filter(({ id }) => id === 'health' || id === 'heal'), ...DEFENCE_UPGRADES, ...PLAYER_SURVIVAL_UPGRADES]
+const ATTACK_UPGRADES = PLAYER_UPGRADES.filter(upgrade => !SURVIVAL_UPGRADES.includes(upgrade))
 
 export const playerCards = (takenUpgrades: Map<string, number>, level: number, random: () => number = Math.random): IUpgrade[] => {
   const attack = offerUpgrades(takenUpgrades, ATTACK_UPGRADES, random)
   const survival = offerUpgrades(takenUpgrades, SURVIVAL_UPGRADES, random)
   const isSurvivalLevel = (level - 1) % SURVIVAL_LEVEL_EVERY === 0
   const cards = isSurvivalLevel ? [...survival.slice(0, 2), ...attack] : [...attack, ...survival]
-  return cards.slice(0, CARDS_COUNT)
+  const combo = readyCombo(takenUpgrades)
+  return combo ? [...cards.slice(0, CARDS_COUNT - 1), combo] : cards.slice(0, CARDS_COUNT)
 }

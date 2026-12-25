@@ -3,7 +3,8 @@ import { fill } from '@/i18n/fill'
 import { isBurntOut, type Actor } from '../actors.ts'
 import type { Arena } from '../Arena.ts'
 import { ROUND, VIEW } from '../config.ts'
-import { angleBetween, clamp, pointInDirection } from '../geometry.ts'
+import { angleBetween, clamp, distance, pointInDirection, type IPoint } from '../geometry.ts'
+import { placings } from '../rules.ts'
 import { place } from '../textures.ts'
 import { levelCost } from '../upgrades.ts'
 
@@ -15,10 +16,13 @@ const BLUE = 0x2b5fc4
 const LIGHT_BLUE = 0x58b4e8
 const GREY = 0x6d6472
 
-const PANEL_TOP = 836
-const PANEL_MIDDLE = 859
+const PANEL_TOP = VIEW.height - 64
+const PANEL_MIDDLE = PANEL_TOP + 23
 const PANEL_BUTTON = { width: 170, height: 46, radius: 12 }
+const POINTER_ROOM = 110
 const SKILL_KEYS = ['Q', 'E'] as const
+
+const pointerShift = (y: number) => y > VIEW.height / 2 ? -POINTER_ROOM : POINTER_ROOM
 
 export class Hud {
   private readonly arena: Arena
@@ -27,6 +31,8 @@ export class Hud {
   private readonly playerArrow: Phaser.GameObjects.Image
   private readonly offerPointer: Phaser.GameObjects.Image
   private readonly offerPointerIcon: Phaser.GameObjects.Image
+  private readonly benefitsPointer: Phaser.GameObjects.Image
+  private readonly benefitsPointerIcon: Phaser.GameObjects.Image
   private readonly clockText: Phaser.GameObjects.Text
   private readonly counterText: Phaser.GameObjects.Text
   private readonly offerText: Phaser.GameObjects.Text
@@ -44,27 +50,30 @@ export class Hud {
     this.clockText = this.addText(800, 40, 36).setOrigin(0.5)
     this.counterText = this.addText(1560, 40, 30).setOrigin(1, 0.5)
     this.offerText = this.addText(300, 42, 22).setOrigin(0, 0.5)
-    this.scoreText = this.addText(890, 42, 20).setOrigin(0, 0.5)
+    this.scoreText = this.addText(885, 42, 22).setOrigin(0, 0.5)
     this.levelText = this.addText(530, PANEL_MIDDLE, 20).setOrigin(0.5)
     this.skillTexts = [710, 890].map(x => this.addText(x, PANEL_MIDDLE, 20).setOrigin(0.5))
     this.hintText = this.addText(800, 122, 30).setOrigin(0.5).setStroke('#221c26', 10)
     this.offerPointer = place(arena.add.image(0, 0, 'pointer'), 'pointer').setScrollFactor(0).setDepth(80)
     this.offerPointerIcon = place(arena.add.image(0, 0, 'offer'), 'offer').setScrollFactor(0).setDepth(81)
-    this.addPauseButton()
+    this.benefitsPointer = place(arena.add.image(0, 0, 'pointer'), 'pointer').setScrollFactor(0).setDepth(78)
+    this.benefitsPointerIcon = place(arena.add.image(0, 0, 'benefits'), 'benefits').setOrigin(0.5).setScrollFactor(0).setDepth(79)
+    // On a phone the buttons under the thumbs take this place, see TouchControls.tsx.
+    if (arena.isOnPhone) this.levelText.setVisible(false)
+    else this.addPauseButton()
   }
 
   updateTexts(secondsLeft: number) {
-    const { texts, player, offer, rivalsBurnt, elapsedSeconds } = this.arena
+    const { texts, player, offer, randomEvents, applicationsThrown } = this.arena
     const isEnding = secondsLeft <= ROUND.sirenAt
     const clock = `${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, '0')}`
-    const applications = Math.min(3000, Math.floor(1 + elapsedSeconds ** 2 / 1.15))
     const endingHint = offer.isHeldBy(player) ? texts.keepIt : texts.finishThem
     this.clockText.setText(clock).setColor(isEnding ? '#ffd21f' : '#ffffff')
-    this.counterText.setText(fill(texts.counter, { n: applications.toLocaleString(texts.locale) }))
+    this.counterText.setText(fill(texts.counter, { n: applicationsThrown }))
     this.offerText.setText(this.offerNews())
-    this.scoreText.setText(fill(texts.score, { held: (offer.secondsHeld.get(player.name) ?? 0).toFixed(1), wins: rivalsBurnt }))
+    this.updateScore()
     this.levelText.setText(fill(texts.level, { n: player.level }))
-    this.hintText.setText(isEnding ? endingHint : '')
+    this.hintText.setText(isEnding ? endingHint : randomEvents.news)
   }
 
   redraw() {
@@ -73,10 +82,15 @@ export class Hud {
     const actorsInFight = this.arena.everyone.filter(actor => !isBurntOut(actor))
     for (const actor of actorsInFight) this.drawHealth(actor)
     for (const actor of actorsInFight) this.drawShield(actor)
+    if (this.arena.decoy.actor) this.drawShield(this.arena.decoy.actor)
     this.panelBars.clear()
     this.drawExperience()
-    SKILL_KEYS.forEach((key, i) => this.drawSkill(key, i))
+    if (!this.arena.isOnPhone) {
+      this.drawLevel()
+      SKILL_KEYS.forEach((key, i) => this.drawSkill(key, i))
+    }
     this.redrawOfferPointer()
+    this.redrawBenefitsPointer()
   }
 
   private addText(x: number, y: number, fontSize: number) {
@@ -92,6 +106,17 @@ export class Hud {
     const button = add.rectangle(1500, PANEL_MIDDLE, 150, 46, INK).setRounded(12).setScrollFactor(0).setDepth(91)
     button.setInteractive({ useHandCursor: true }).on('pointerdown', () => this.arena.pause())
     this.addText(1500, PANEL_MIDDLE, 20).setOrigin(0.5).setText(`Esc  ${texts.pause}`)
+  }
+
+  /** The round is a race for seconds: yours against whoever is ahead of the others. */
+  private updateScore() {
+    const { texts, player, hr, offer } = this.arena
+    const [rival] = placings(offer.secondsHeld).filter(({ name }) => name !== player.name)
+    const own = offer.secondsHeld.get(player.name) ?? 0
+    const rivalSeconds = rival?.seconds ?? 0
+    this.scoreText
+      .setText(fill(texts.score, { own: own.toFixed(1), rival: rival?.name ?? hr.name, seconds: rivalSeconds.toFixed(1) }))
+      .setColor(own > rivalSeconds ? '#ffd21f' : '#ffffff')
   }
 
   private offerNews(): string {
@@ -114,9 +139,9 @@ export class Hud {
     const { hr, offer } = this.arena
     const isHr = actor === hr
     if (isHr && !offer.isHeldBy(hr)) return
-    const width = isHr ? 98 : 48
+    const width = isHr ? 98 : 48 * actor.figureScale ** 2
     const left = actor.x - width / 2
-    const top = actor.feet - (isHr ? 176 : 168)
+    const top = actor.feet - (isHr ? 176 : 168 * actor.figureScale)
     const cellWidth = width / actor.maxHealth
     this.healthBars.fillStyle(INK).fillRect(left - 3, top - 3, width + 5, 12)
     this.healthBars.fillStyle(this.healthColor(actor))
@@ -148,10 +173,13 @@ export class Hud {
 
   private drawExperience() {
     const { experience, level } = this.arena.player
-    const { width, height, radius } = PANEL_BUTTON
     this.panelBars.fillStyle(INK).fillRect(0, VIEW.header, VIEW.width, 12)
-    this.panelBars.fillRoundedRect(445, PANEL_TOP, width, height, radius)
     this.panelBars.fillStyle(YELLOW).fillRect(0, VIEW.header + 2, VIEW.width * experience / levelCost(level), 7)
+  }
+
+  private drawLevel() {
+    const { width, height, radius } = PANEL_BUTTON
+    this.panelBars.fillStyle(INK).fillRoundedRect(445, PANEL_TOP, width, height, radius)
   }
 
   private drawSkill(key: typeof SKILL_KEYS[number], index: number) {
@@ -168,16 +196,41 @@ export class Hud {
   }
 
   private redrawOfferPointer() {
-    const { offer, cameras } = this.arena
-    const onScreen = { x: offer.x - cameras.main.scrollX, y: offer.y - cameras.main.scrollY }
-    const isOutside = onScreen.x < 0 || onScreen.x > VIEW.width || onScreen.y < VIEW.header || onScreen.y > VIEW.height
+    const { onScreen, edge, isOutside } = this.locate(this.arena.offer)
     this.offerPointer.setVisible(isOutside)
     this.offerPointerIcon.setVisible(isOutside)
     if (!isOutside) return
-    const edge = { x: clamp(onScreen.x, 80, VIEW.width - 80), y: clamp(onScreen.y, VIEW.header + 70, VIEW.height - 110) }
-    const angle = angleBetween(edge, onScreen)
-    const arrow = pointInDirection(edge, angle, 40)
     this.offerPointerIcon.setPosition(edge.x, edge.y)
-    this.offerPointer.setPosition(arrow.x, arrow.y).setRotation(angle)
+    this.turnPointer(this.offerPointer, edge, onScreen)
+  }
+
+  private redrawBenefitsPointer() {
+    const { benefits } = this.arena.randomEvents
+    const { onScreen, edge, isOutside } = this.locate(benefits ?? this.arena.player)
+    const isVisible = !!benefits && isOutside
+    this.benefitsPointer.setVisible(isVisible)
+    this.benefitsPointerIcon.setVisible(isVisible)
+    if (!isVisible) return
+    if (this.offerPointerIcon.visible && distance(edge, this.offerPointerIcon) < POINTER_ROOM) {
+      edge.y = this.offerPointerIcon.y + pointerShift(edge.y)
+    }
+    this.benefitsPointerIcon.setPosition(edge.x, edge.y)
+    this.turnPointer(this.benefitsPointer, edge, onScreen)
+  }
+
+  private turnPointer(pointer: Phaser.GameObjects.Image, edge: IPoint, target: IPoint) {
+    const angle = angleBetween(edge, target)
+    const { x, y } = pointInDirection(edge, angle, 40)
+    pointer.setPosition(x, y).setRotation(angle)
+  }
+
+  private locate({ x, y }: IPoint) {
+    const { cameras, scale, isOnPhone } = this.arena
+    const onScreen = { x: x - cameras.main.scrollX, y: y - cameras.main.scrollY }
+    const isOutside = onScreen.x < 0 || onScreen.x > VIEW.width || onScreen.y < VIEW.header || onScreen.y > scale.height
+    // On a phone the pause button is in the right corner.
+    const rightEdge = VIEW.width - (isOnPhone ? 220 : 80)
+    const edge = { x: clamp(onScreen.x, 80, rightEdge), y: clamp(onScreen.y, VIEW.header + 70, scale.height - 110) }
+    return { onScreen, edge, isOutside }
   }
 }

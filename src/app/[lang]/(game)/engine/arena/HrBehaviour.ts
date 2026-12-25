@@ -38,6 +38,10 @@ export class HrBehaviour {
 
   dropTestTasks() { this.testTasks = this.testTasks.filter(testTask => this.isStillFalling(testTask)) }
 
+  beCaughtOffGuard() {
+    this.skillReadyAt.filters = Math.max(this.skillReadyAt.filters, this.arena.elapsedSeconds + FILTERS.lateAfterJump)
+  }
+
   losePatience(by: Actor) {
     const { hr, player, offer, levels, speech, texts, cameras, elapsedSeconds } = this.arena
     offer.passFromHolder(by)
@@ -49,8 +53,8 @@ export class HrBehaviour {
   }
 
   private chaseOffer() {
-    const { hr, offer, elapsedSeconds } = this.arena
-    const { holder } = offer
+    const { hr, offer, decoy, elapsedSeconds } = this.arena
+    const holder = decoy.lureOf(offer.holder)
     if (!holder) {
       hr.goTo(offer.x, offer.y, elapsedSeconds)
       return
@@ -60,8 +64,8 @@ export class HrBehaviour {
   }
 
   private shoot(visibleApplicants: Actor[]) {
-    const { hr, offer, shots, texts, elapsedSeconds } = this.arena
-    const target = visibleApplicants.find(actor => offer.isHeldBy(actor)) ?? visibleApplicants[0]
+    const { hr, offer, shots, decoy, texts, elapsedSeconds } = this.arena
+    const target = decoy.lureOf(visibleApplicants.find(actor => offer.isHeldBy(actor)) ?? visibleApplicants[0])
     if (!target) return
     shots.throwVolley({ from: hr, to: target, speed: HR.shotSpeed }, texts.refusals)
     hr.direction = target.x < hr.x ? -1 : 1
@@ -74,6 +78,8 @@ export class HrBehaviour {
     if (healthShare < IGNORE.health && elapsedSeconds >= this.skillReadyAt.ignore) {
       this.skillReadyAt.ignore = elapsedSeconds + IGNORE.cooldown
       skills.relocate(hr, texts.ignore)
+      hr.hitbox.body.setVelocity(0, 0)
+      hr.stunnedUntil = elapsedSeconds + IGNORE.outOfBreath
     }
     else if (healthShare < FILTERS.health && elapsedSeconds >= this.skillReadyAt.filters) {
       this.skillReadyAt.filters = elapsedSeconds + FILTERS.cooldown
@@ -83,8 +89,8 @@ export class HrBehaviour {
   }
 
   private giveTestTask() {
-    const { hr, offer, speech, texts, add, elapsedSeconds } = this.arena
-    const { holder } = offer
+    const { hr, offer, decoy, speech, texts, add, elapsedSeconds } = this.arena
+    const holder = decoy.lureOf(offer.holder)
     if (!holder || elapsedSeconds < this.skillReadyAt.testTask || distance(holder, hr) > SIGHT_DISTANCE) return
     this.skillReadyAt.testTask = elapsedSeconds + TEST_TASK.cooldown
     speech.say(hr, texts.task, 1.2)

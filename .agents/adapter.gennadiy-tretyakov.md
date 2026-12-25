@@ -26,7 +26,7 @@ Changes → follow the sync steps of the `adapt-project` skill before starting t
 
 ## Project
 
-**Stack**: Next.js 16 (static export), React 19, Phaser 4, TypeScript, Tailwind 4, GitHub Pages. Supabase is planned.
+**Stack**: Next.js 16 (static export), React 19, Phaser 4, TypeScript, Tailwind 4, Supabase, GitHub Pages.
 
 The project's own docs win over my skills: `.agents/ARCHITECTURE.md`.
 
@@ -59,6 +59,7 @@ Packs are not loaded by themselves: **read the listed file in full before the fi
 | Key | Value |
 |-----|-------|
 | dev | `npm run dev` — http://localhost:5190 |
+| database | `npm run db` (Docker), tests `npm run test:db`, types after a change `npm run db:types` |
 | checks | `npm run check` |
 | unit | `npm test` |
 | e2e | `npm run test:e2e` |
@@ -83,7 +84,7 @@ Packs are not loaded by themselves: **read the listed file in full before the fi
 
 ## Screens to check
 
-1440, 1024 and 1200×675 px × RU and EN. A phone gets a refusal screen: 390 px.
+1440, 1024 and 1200×675 px × RU and EN. A phone on its side: 844×390 and 740×320 px, upright (390×844) it asks to be turned.
 
 ## Differences from my defaults
 

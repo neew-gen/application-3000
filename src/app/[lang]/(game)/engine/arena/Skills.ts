@@ -1,6 +1,6 @@
 import { isBurntOut, type Actor, type Applicant } from '../actors.ts'
 import type { Arena } from '../Arena.ts'
-import { APPLICANT, DIRECT, SIGHT_DISTANCE, SPAM, WORLD } from '../config.ts'
+import { APPLICANT, DIRECT, RELOCATION, SIGHT_DISTANCE, SPAM, SPAMBOT_EVERY, WORLD } from '../config.ts'
 import { angleBetween, clamp, distance, pointInDirection, spotsAbovePlatforms, type IPoint } from '../geometry.ts'
 import { randomBetween, randomElement } from '../random.ts'
 import { sounds } from '../sound.ts'
@@ -18,6 +18,7 @@ export class Skills {
   private readonly readyAt: Record<TSkillName, number> = { spam: 0, direct: 0, sick: 0, move: 0 }
   private spamBursts: ISpamBurst[] = []
   private directJumps: IDirectJump[] = []
+  private nextOwnWordAt = 0
 
   constructor(arena: Arena) {
     this.arena = arena
@@ -44,7 +45,7 @@ export class Skills {
       case 'spam': return this.startSpam(player, () => playerControl.aim(), 0)
       case 'direct': return this.startDirectJump({ from: player, at: elapsedSeconds + DIRECT.warning })
       case 'sick': return this.takeSickLeave()
-      case 'move': return this.relocate(player, this.arena.texts.relocation)
+      case 'move': return this.escape()
     }
   }
 
@@ -75,6 +76,8 @@ export class Skills {
   update() {
     this.spamBursts = this.spamBursts.filter(burst => this.continueSpam(burst))
     this.directJumps = this.directJumps.filter(jump => this.isStillWaiting(jump))
+    this.arena.decoy.update()
+    this.writeByItself()
   }
 
   private cooldownOf(name: TSkillName) {
@@ -82,11 +85,28 @@ export class Skills {
     return { spam: SPAM.cooldown, direct: directCooldown, sick: sickCooldown, move: moveCooldown }[name]
   }
 
+  private escape() {
+    const { player, bots, decoy, texts } = this.arena
+    const { x, y } = player
+    this.directJumps = this.directJumps.filter(({ to }) => to !== player)
+    bots.calmDown(RELOCATION.calm)
+    this.relocate(player, texts.relocation)
+    if (player.stats.leavesDecoy) decoy.leaveAt({ x, y })
+  }
+
   private takeSickLeave() {
     const { player, speech, texts, elapsedSeconds } = this.arena
     player.shieldUntil = elapsedSeconds + player.stats.sickSeconds
     speech.say(player, texts.sickLeave, 1.4)
     sounds.win()
+  }
+
+  /** The golden card "spambot". */
+  private writeByItself() {
+    const { player, playerControl, elapsedSeconds } = this.arena
+    if (!player.stats.endlessSpam || player.isBurnt || elapsedSeconds < this.nextOwnWordAt || !playerControl.seesRival) return
+    this.nextOwnWordAt = elapsedSeconds + SPAMBOT_EVERY
+    this.throwSpamWord({ from: player, getAim: () => playerControl.aim() })
   }
 
   private continueSpam(burst: ISpamBurst) {
@@ -99,7 +119,7 @@ export class Skills {
     return burst.wordsLeft > 0
   }
 
-  private throwSpamWord({ from, getAim }: ISpamBurst) {
+  private throwSpamWord({ from, getAim }: Pick<ISpamBurst, 'from' | 'getAim'>) {
     const { shots, player, texts } = this.arena
     const angle = angleBetween(from, getAim()) + randomBetween([-SPAM.spread, SPAM.spread])
     shots.throwWord({
@@ -129,7 +149,8 @@ export class Skills {
   private isInFight(actor: Actor) { return actor.hitbox.active && !isBurntOut(actor) }
 
   private jumpBehind(from: Applicant, target: Actor) {
-    const { shots, player, texts, elapsedSeconds } = this.arena
+    const { shots, player, hr, hrBehaviour, texts, elapsedSeconds } = this.arena
+    if (target === hr) hrBehaviour.beCaughtOffGuard()
     const x = clamp(target.x - target.direction * DIRECT.behind, 50, WORLD.width - 50)
     this.teleport(from, { x, y: target.y })
     from.direction = target.x < x ? -1 : 1
@@ -142,6 +163,15 @@ export class Skills {
       target: from.isPlayer ? undefined : target,
     }, texts.direct)
     if (from.isPlayer || target === player) sounds.teleport()
+    if (from.stats.stealingJump) this.snatchOffer(from, target)
+  }
+
+  /** The golden card "pull". */
+  private snatchOffer(by: Applicant, target: Actor) {
+    const { offer, hr, hrBehaviour } = this.arena
+    if (!offer.isHeldBy(target)) return
+    if (target === hr) hrBehaviour.losePatience(by)
+    else offer.passFromHolder(by)
   }
 
   private teleport(actor: Actor, { x, y }: IPoint) {

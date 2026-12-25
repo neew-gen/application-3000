@@ -239,6 +239,13 @@ export const offer = (text: string) => [
   label({ x: 0, y: 14, text, size: 11, anchor: 'middle', weight: 900 }),
 ].join('')
 
+/** A card with an arrow up: one more level. */
+export const benefits = () => [
+  rectangle(-29, -61, 58, 66, YELLOW, `rx="9" ${OUTLINE}`),
+  shape('M0,-55 L20,-34 H9 V-22 H-9 V-34 H-20 Z', WHITE, OUTLINE),
+  label({ x: 0, y: -1, text: '+1', size: 21, anchor: 'middle', weight: 900 }),
+].join('')
+
 export const bubbleWidth = (text: string) => Math.round(text.length * 12.2 + 40)
 
 export const bubble = (text: string, isRed: boolean, tailSide: TDirection) => {
@@ -256,19 +263,19 @@ export const bubble = (text: string, isRed: boolean, tailSide: TDirection) => {
 export const playerArrow = () => shape('M-16,-22 H16 L0,0Z', YELLOW, OUTLINE)
 export const offerPointer = () => shape('M34,0 L4,-22 L4,22Z', YELLOW, OUTLINE)
 
-export const header = (siteName: string) => [
-  rectangle(0, 0, VIEW.width, VIEW.header, RED),
+export const header = (siteName: string, siteColor: string) => [
+  rectangle(0, 0, VIEW.width, VIEW.header, siteColor),
   line(`M0,${VIEW.header} H${VIEW.width}`, INK, 5),
   label({ x: 40, y: 54, text: siteName, size: 38, fill: WHITE, weight: 900 }),
   rectangle(740, 12, 120, 56, INK, 'rx="12"'),
 ].join('')
 
-interface IVacancyCard { width: number, height: number, title: string, note: string }
+interface IVacancyCard { width: number, height: number, title: string, note: string, siteColor: string }
 
-export const vacancyCard = ({ width, height, title, note }: IVacancyCard) => [
+export const vacancyCard = ({ width, height, title, note, siteColor }: IVacancyCard) => [
   rectangle(6, 8, width, height, '#c9cedb', 'rx="14"'),
   rectangle(0, 0, width, height, WHITE, `rx="14" ${OUTLINE}`),
-  line(`M12,7 H${width - 12}`, RED, 8),
+  line(`M12,7 H${width - 12}`, siteColor, 8),
   label({ x: 22, y: 46, text: title, size: 23, fill: '#2b5fc4' }),
   label({ x: 22, y: 72, text: note, size: 15, fill: '#6d7080', weight: 400 }),
 ].join('')
