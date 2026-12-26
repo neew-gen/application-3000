@@ -19,3 +19,14 @@ export const isCombo = (id: string): id is TComboId => COMBOS.some(combo => comb
 
 export const readyCombo = (takenUpgrades: Map<string, number>) =>
   COMBOS.find(({ id, parts }) => !takenUpgrades.has(id) && parts.every(part => takenUpgrades.has(part)))
+
+interface IOwnedCards { taken: TUpgradeId[], openCombos: TComboId[] }
+export interface IRecipe { combo: TComboId, otherPart: TUpgradeId, isOpen: boolean, isReady: boolean }
+
+/** The combo a card is a half of. Nothing to tell once the combo is collected in this round. */
+export const recipeOf = (id: TUpgradeId, { taken, openCombos }: IOwnedCards): IRecipe | undefined => {
+  const combo = COMBOS.find(({ parts }) => parts.includes(id))
+  if (!combo || taken.includes(combo.id)) return undefined
+  const otherPart = combo.parts[combo.parts[0] === id ? 1 : 0]
+  return { combo: combo.id, otherPart, isOpen: openCombos.includes(combo.id), isReady: taken.includes(otherPart) }
+}

@@ -3,10 +3,9 @@ import type { Actor } from '../actors.ts'
 import type { Arena } from '../Arena.ts'
 import { WORLD } from '../config.ts'
 import { clamp, distance } from '../geometry.ts'
-import { babble } from '../sound.ts'
+import { moan } from '../sound.ts'
 import { bubbleKey, place } from '../textures.ts'
 
-const HR_VOICE_PITCH = 95
 const HEARING_DISTANCE = 1100
 
 export class Speech {
@@ -25,10 +24,11 @@ export class Speech {
     const image = place(this.arena.add.image(actor.x, 0, key), key).setDepth(38)
     image.setScale(image.scale * this.bubbleScale(actor, text, isAngry))
     this.bubbles.set(actor, { image, until: elapsedSeconds + seconds })
-    babble(text, {
-      pitch: actor === hr ? HR_VOICE_PITCH : actor.voicePitch,
-      volume: isAngry ? 1 : 1 - distance(actor, player) / HEARING_DISTANCE,
-      isAngry,
+    if (isAngry) moan({ who: 'fury', speed: 0.7 })
+    else moan({
+      who: actor === hr ? 'hr' : 'applicant',
+      speed: actor === hr ? 0.9 : actor.voiceSpeed,
+      volume: 1 - distance(actor, player) / HEARING_DISTANCE,
     })
   }
 
@@ -46,7 +46,7 @@ export class Speech {
         continue
       }
       const halfWidth = image.displayWidth / 2
-      const heightAboveFeet = (this.arena.offer.isHeldBy(actor) ? 262 : 224) * actor.figureScale
+      const heightAboveFeet = (this.arena.offer.isHeldBy(actor) ? 262 : 224) * actor.figureScale + (actor === this.arena.hr ? 12 : 0)
       image.setPosition(clamp(actor.x + 40, halfWidth, WORLD.width - halfWidth), Math.max(actor.feet - heightAboveFeet, 30))
     }
   }

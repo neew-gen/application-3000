@@ -37,21 +37,24 @@ for (const { lang, title, start, pause } of SIDES) {
 for (const { lang, title } of SIDES) {
   test(`the page is readable without JavaScript: ${lang}`, async ({ browser }) => {
     const context = await browser.newContext({ javaScriptEnabled: false }), page = await context.newPage()
-    expect((await page.goto(`/${lang}/`))?.status()).toBe(200)
+    const response = await page.goto(`/${lang}/`)
+    expect(response!.status()).toBe(200)
     await expect(page.locator('html')).toHaveAttribute('lang', lang)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(title)
-    expect((await page.locator('meta[name=description]').getAttribute('content'))!.length).toBeGreaterThan(100)
+    const description = await page.locator('meta[name=description]').getAttribute('content')
+    expect(description!.length).toBeGreaterThan(100)
     await expect(page.locator('link[rel=alternate][hreflang]')).toHaveCount(3)
     await context.close()
   })
 }
 
-for (const { lang, board } of [{ lang: 'ru', board: 'Лидерборд' }, { lang: 'en', board: 'Leaderboard' }]) {
+for (const { lang, board } of [{ lang: 'ru', board: 'Список лучших' }, { lang: 'en', board: 'Leaderboard' }]) {
   test(`the leaderboard has its own readable address: ${lang}`, async ({ browser }) => {
     const context = await browser.newContext({ javaScriptEnabled: false }), page = await context.newPage()
-    expect((await page.goto(`/${lang}/leaderboard/`))?.status()).toBe(200)
+    const response = await page.goto(`/${lang}/leaderboard/`)
+    expect(response!.status()).toBe(200)
     await expect(page).toHaveTitle(new RegExp(`^${board}`))
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(board)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveAccessibleName(board)
     await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', new RegExp(`/${lang}/leaderboard/$`))
     await expect(page.locator('link[rel=alternate][hreflang]')).toHaveCount(3)
     await context.close()
@@ -95,12 +98,15 @@ for (const lang of ['ru', 'en']) {
   test(`the game on the home screen keeps every language inside: ${lang}`, async ({ page, request }) => {
     await page.goto(`/${lang}/`)
     const address = await page.locator('link[rel=manifest]').getAttribute('href')
-    expect(await (await request.get(address!)).json()).toMatchObject({ lang, scope: '/', start_url: '/', display: 'standalone' })
+    const response = await request.get(address!)
+    const manifest = await response.json()
+    expect(manifest).toMatchObject({ lang, scope: '/', start_url: '/', display: 'standalone' })
   })
 
   test(`every picture named in the page exists: ${lang}`, async ({ page, request }) => {
     await page.goto(`/${lang}/`)
-    const manifest = await (await request.get(`/${lang}.webmanifest`)).json() as { icons: { src: string }[] }
+    const manifestResponse = await request.get(`/${lang}.webmanifest`)
+    const manifest = await manifestResponse.json() as { icons: { src: string }[] }
     const named = await page.locator('link[rel=icon], link[rel=apple-touch-icon], meta[property="og:image"], meta[name="twitter:image"]')
       .evaluateAll(tags => tags.map(tag => tag.getAttribute('href') ?? tag.getAttribute('content')!))
     expect(named).toHaveLength(4)
@@ -112,13 +118,17 @@ for (const lang of ['ru', 'en']) {
 }
 
 test('search engines get the map of the site', async ({ request }) => {
-  expect(await (await request.get('/robots.txt')).text()).toMatch(/Sitemap: https:.*\/sitemap\.xml/)
-  const map = await (await request.get('/sitemap.xml')).text()
+  const robotsResponse = await request.get('/robots.txt')
+  const robots = await robotsResponse.text()
+  expect(robots).toMatch(/Sitemap: https:.*\/sitemap\.xml/)
+  const mapResponse = await request.get('/sitemap.xml')
+  const map = await mapResponse.text()
   for (const address of ['/ru/', '/en/', '/ru/leaderboard/', '/en/leaderboard/']) expect(map).toContain(`${address}</loc>`)
 })
 
 test('an unknown address answers 404', async ({ request }) => {
-  expect((await request.get('/fr/')).status()).toBe(404)
+  const response = await request.get('/fr/')
+  expect(response.status()).toBe(404)
 })
 
 test('a phone held upright asks to be turned, on its side it plays', async ({ browser }) => {
@@ -127,8 +137,8 @@ test('a phone held upright asks to be turned, on its side it plays', async ({ br
   await page.goto('/ru/')
   await expect(page.getByRole('dialog', { name: 'Поверните телефон' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Откликнуться' })).toBeHidden()
-  await page.getByRole('link', { name: 'Лидерборд' }).tap()
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Лидерборд')
+  await page.getByRole('link', { name: 'Список лучших' }).tap()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveAccessibleName('Список лучших')
   await page.goto('/ru/')
   await page.setViewportSize({ width: 863, height: 360 })
   await page.getByRole('button', { name: 'Откликнуться' }).tap()

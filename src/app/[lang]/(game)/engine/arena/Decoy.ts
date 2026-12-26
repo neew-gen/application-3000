@@ -16,7 +16,7 @@ export class Decoy {
   leaveAt({ x, y }: IPoint) {
     const { player, bots, speech, texts, physicsZones, elapsedSeconds } = this.arena
     this.remove()
-    this.actor = new Applicant({ scene: this.arena, name: player.name, sheetId: 'you', x, y, isPlayer: false })
+    this.actor = new Applicant({ scene: this.arena, name: player.name, lookId: 'you', x, y, isPlayer: false })
     this.actor.direction = player.direction
     this.until = elapsedSeconds + DECOY_SECONDS
     // Relocated on sick leave: the decoy is ill till its end.

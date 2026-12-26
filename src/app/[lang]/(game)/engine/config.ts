@@ -1,21 +1,35 @@
 /** Every number of the balance lives here. Checked by autoplay(), see autoplay.ts. */
 export const VIEW = { width: 1600, height: 900, header: 80 }
+/** Dark boxes on the red header, one for each counter. */
+export const HEADER_BOXES = {
+  offer: { left: 285, width: 435 },
+  clock: { left: 740, width: 120 },
+  race: { left: 880, width: 445 },
+  counter: { left: 1345, width: 230 },
+}
 /** A phone shows this much behind the edges of the map: otherwise the player there is under the thumbs. */
 export const THUMB_ROOM = { side: 380, bottom: 170 }
 /** Three screens wide, two screens high. */
 export const WORLD = { width: 4800, height: 1840, ground: 1750 }
 export const GRAVITY = 2000
 
-export const ROUND = { seconds: 90, sirenAt: 10 }
+/** In seconds. The first one is chosen for a new player. The database knows them too: round_seconds. */
+export const ROUND_LENGTHS = [90, 120, 180] as const
+export type TRoundLength = typeof ROUND_LENGTHS[number]
+export const SIREN_AT = 10
 
 /** How many applicants are on the map at a given second, the player included. Linear between the points. */
-export const CROWD_BY_SECOND: [second: number, applicants: number][] = [[0, 1], [4, 1], [5, 3], [18, 9], [30, 13], [60, 20]]
+export const CROWD_BY_SECOND: [second: number, applicants: number][] = [
+  [0, 1], [4, 1], [5, 3], [18, 9], [30, 13], [60, 20], [90, 20], [180, 28],
+]
 
 /** Health is counted in hits: any word takes one. */
 export const APPLICANT = {
   health: 4, playerHealth: 6, healPerBurn: 2, speed: 390, botSpeed: [230, 310], jump: 860, secondJump: 780,
   fireEvery: 0.3, botFireEvery: [0.9, 1.7], shotSpeed: 560, botShotSpeed: 360, respawn: 1.5,
 }
+/** Seconds the player is forgiven: a jump right after the edge of a card and a press right before the landing. */
+export const JUMP_FORGIVENESS = 0.12
 export const HR = { health: 20, speed: 260, angrySpeed: 305, fireEvery: 1.1, angryFireEvery: 0.8, shotSpeed: 400 }
 /** The HR chases the holder without coming closer than this: words need room to fly. */
 export const HR_HOLDER_DISTANCE = 300
@@ -30,10 +44,22 @@ export const OFFER = { safeAfterPickup: 2, noPickupAfterDrop: 0.6, flight: 1500 
 /** The player throws without a button at whoever is this close, about to the edge of the screen. */
 export const AUTO_AIM_DISTANCE = 750
 
-/** Two strong applicants with names. They hunt only the offer and come back after a burnout: the race is against them too. */
+/** Strong applicants with names. They hunt only the offer and come back after a burnout: the race is against them too.
+ * The last two join only a long round. By then nobody catches up with the leader, so they come with the seconds of the leader
+ * multiplied by headStart. The third comes just after the end of the shortest round, otherwise it would win in the last frame.
+ * The last two throw smaller things, so they throw more often: all four do the same damage. */
 export const CONTENDERS = {
-  firstAt: [6, 14], backAfter: 3, health: 18, damage: 2, speed: 380, fireEvery: 0.33, shotSpeed: 520,
-  spread: 20, experience: 3, scale: 1.18, tints: [0xcaa8ff, 0x86e0bd],
+  firstAt: [6, 14, 91, 150], headStart: [0, 0, 1.07, 1.22], backAfter: 3,
+  health: 18, damage: 2, speed: 380, fireEvery: [0.33, 0.33, 0.29, 0.29], shotSpeed: 520, spread: 20,
+  experience: 9, scale: 1.18,
+}
+
+/** The difficulty goes from 0 to 1 and changes a little after every round, see difficulty.ts. This is what it comes to at 1.
+ * Only the rivals change: a player made weaker in secret would notice and be angry. */
+export const HARDEST = {
+  /** Multiplied, and only for shots at the player: otherwise the rivals burn each other out sooner. */
+  fireEvery: 0.5, shotSpeed: 1.25,
+  contenderHealth: 30, contenderBackAfter: 1.5, contenderLevelEvery: 2,
 }
 
 /** How many bots may attack one victim at a time. This is what turns a brawl into duels. */
@@ -59,8 +85,9 @@ export const SICK_LEAVE = { cooldown: 8, seconds: 2.5 }
 export const RELOCATION = { cooldown: 7, calm: 4 }
 /** Something happens on the map now and then: benefits and a layoff in turn. Nothing new in the last seconds. */
 export const EVENTS = { first: [9, 13], every: [15, 20], headline: 2.5, quietEnding: 6 }
-/** An upgrade for whoever comes first. Never appears close to the offer: the holder should not get it for free. */
-export const BENEFITS = { lasts: 10, awayFromOffer: 700, reach: 80 }
+/** Upgrades for whoever comes first, several at once in different parts of the map: one is always taken by somebody else.
+ * Never appear close to the offer: the holder should not get them for free. */
+export const BENEFITS = { atOnce: 3, apart: 1200, lasts: 10, awayFromOffer: 700, reach: 80 }
 /** One of the cards closest to the offer turns red, vanishes and comes back. */
 export const LAYOFF = { warning: 2, absence: 4, closestCards: 4 }
 export const BOT_SKILL_EVERY = [6, 13]

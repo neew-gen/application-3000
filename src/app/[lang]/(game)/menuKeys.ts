@@ -5,11 +5,16 @@ const DIRECTIONS: Record<string, [x: number, y: number]> = {
 }
 const KEYS_WHILE_TYPING = ['ArrowUp', 'ArrowDown']
 
+const isForField = (target: EventTarget | null, code: string) =>
+  target instanceof HTMLInputElement && !KEYS_WHILE_TYPING.includes(code)
+
 const isVisible = (element: Element) => element.checkVisibility()
 
-/** The window on top, else the page of the menu. Nothing during the fight. */
+const openList = () => document.querySelector(':popover-open')
+
+/** The open list, else the window on top, else the page of the menu. Nothing during the fight. */
 const currentScreen = () =>
-  [...document.querySelectorAll('[role=dialog]')].filter(isVisible).at(-1) ?? [...document.querySelectorAll('main')].find(isVisible)
+  openList() ?? [...document.querySelectorAll('[role=dialog]')].filter(isVisible).at(-1) ?? [...document.querySelectorAll('main')].find(isVisible)
 
 const controlsOf = (screen: Element) => [...screen.querySelectorAll<HTMLElement>(CONTROLS)].filter(isVisible)
 
@@ -55,8 +60,8 @@ export const listenToMenuKeys = (signal: AbortSignal) => {
   window.addEventListener('keydown', event => {
     const { code, target } = event
     const screen = currentScreen()
-    if (!screen || event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return
-    if (target instanceof HTMLInputElement && !KEYS_WHILE_TYPING.includes(code)) return
+    if (!screen || event.defaultPrevented || (event.repeat && !openList()) || event.ctrlKey || event.metaKey || event.altKey) return
+    if (isForField(target, code)) return
     const isDone = code in DIRECTIONS ? move(screen, DIRECTIONS[code]) : press(screen, code)
     if (isDone) event.preventDefault()
   }, { signal })

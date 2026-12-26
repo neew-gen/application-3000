@@ -5,7 +5,9 @@ import type { Json } from '@/lib/database.types'
 import type { IRoundLog } from './engine/recorder'
 import { savedNickname } from './nickname'
 import { isPhone } from './phone'
+import { readRoundLength } from './roundLength'
 import { roundResult } from './roundResult'
+import { soundMode } from './engine/sound'
 
 export type TRoundSaving = { status: 'busy' | 'failed' | 'skipped' } | { status: 'saved', places: TPlaces }
 
@@ -24,7 +26,7 @@ export const useRoundSaving = (language: TLanguage, playerName: string) => {
   }
 
   const rememberStart = () => {
-    roundIdRef.current = startRound(language, isPhone() ? 'phone' : 'computer').catch((error: unknown) => {
+    roundIdRef.current = startRound(language, isPhone() ? 'phone' : 'computer', readRoundLength()).catch((error: unknown) => {
       if (isUnknownPlayer(error)) savedNickname.save(null)
       return null
     })
@@ -34,11 +36,13 @@ export const useRoundSaving = (language: TLanguage, playerName: string) => {
     const startedRound = roundIdRef.current
     roundIdRef.current = null
     if (!startedRound) return { status: 'skipped' }
+    const result = { ...roundResult(log, playerName), sound: soundMode() }
     try {
       const roundId = await startedRound
       if (!roundId) return { status: 'failed' }
-      const round = { round_id: roundId, result: roundResult(log, playerName), events: log.events as Json }
-      return { status: 'saved', places: await finishRound(round) }
+      const round = { round_id: roundId, result, events: log.events as Json }
+      const places = await finishRound(round)
+      return { status: 'saved', places }
     }
     catch {
       return { status: 'failed' }

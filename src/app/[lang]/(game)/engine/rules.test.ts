@@ -1,15 +1,33 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { dictionaryOf } from '../../../../i18n/languages.ts'
-import { PLATFORMS, ROUND, WORLD } from './config.ts'
-import { chancePerFrame, crowdSize, canCollide, nextPlatform, damageStage, placings, redness, envyLevel } from './rules.ts'
+import { CONTENDER_IDS } from './characters/contenders/contender.ts'
+import { CONTENDERS, PLATFORMS, ROUND_LENGTHS, WORLD } from './config.ts'
+import { chancePerFrame, closestStandingX, crowdSize, canCollide, nextPlatform, type IPlatform, damageStage, placings, redness, envyLevel } from './rules.ts'
 
 describe('crowdSize', () => {
   it('starts one on one and grows to twenty', () => {
     assert.deepEqual([0, 4, 5, 18, 30, 60, 89].map(crowdSize), [1, 1, 3, 9, 13, 20, 20])
   })
   it('never shrinks', () => {
-    for (let second = 1; second < ROUND.seconds; second++) assert.ok(crowdSize(second) >= crowdSize(second - 1))
+    for (let second = 1; second < Math.max(...ROUND_LENGTHS); second++) assert.ok(crowdSize(second) >= crowdSize(second - 1))
+  })
+  it('grows again in a long round', () => assert.deepEqual([90, 120, 180].map(crowdSize), [20, 22, 28]))
+})
+
+describe('contenders', () => {
+  it('nobody comes in the last seconds of a round: there would be no time to answer', () => {
+    for (const length of ROUND_LENGTHS) {
+      assert.ok(CONTENDERS.firstAt.every(second => second > length || second <= length - 25))
+    }
+  })
+  it('everyone has a name, a look, words of their own and a head start', () => {
+    for (const language of ['ru', 'en'] as const) {
+      const { contenders, contenderShouts } = dictionaryOf(language).game
+      const count = contenders.length
+      assert.deepEqual([CONTENDERS.firstAt, CONTENDERS.headStart, CONTENDER_IDS].map(({ length }) => length), [count, count, count])
+      assert.ok(CONTENDER_IDS.every(id => contenderShouts[id].length > 1))
+    }
   })
 })
 
@@ -56,6 +74,30 @@ describe('map', () => {
         assert.ok(platform, `stuck at ${x}, ${feet}`)
         x = platform.standingX
         feet = platform.y
+      }
+    }
+  })
+  it('nobody dithers between two cards, although a decision is always one frame late', () => {
+    const turnsOnTheWay = (start: number, feet: number, targetX: number) => {
+      let seenX = start
+      let x = start - 4
+      let side = -1
+      let turns = 0
+      let chosen: IPlatform | undefined
+      for (let frame = 0; frame < 40; frame++) {
+        chosen = nextPlatform({ platforms: PLATFORMS, x: seenX, feet, targetX, chosen })
+        const distanceX = (chosen ? closestStandingX(chosen, seenX) : targetX) - seenX
+        const newSide = Math.abs(distanceX) > 26 ? Math.sign(distanceX) : 0
+        if (newSide && newSide !== side) turns++
+        side = newSide || side
+        seenX = x
+        x += newSide * 4.33
+      }
+      return turns
+    }
+    for (const feet of [700, 995, 1200]) {
+      for (let start = 100; start < WORLD.width - 100; start += 7) {
+        for (const targetX of [400, 995, 2400, 3830]) assert.ok(turnsOnTheWay(start, feet, targetX) < 4, `${start}, ${feet} to ${targetX}`)
       }
     }
   })

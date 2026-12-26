@@ -11,6 +11,7 @@ const log: IRoundLog = {
   held: 12.345,
   rivalsBurnt: 7,
   level: 3,
+  difficulty: 0.25,
   events: [
     [0, 'offer', { to: 'HR' }], [6.1, 'cards', ['speed', 'heal', 'jump']], [6.1, 'card', 'heal'], [9.5, 'skill', 'spam'],
     [12.3, 'offer', { to: 'You' }], [14, 'hit', { by: 'HR', damage: 1, health: 3 }], [15, 'burn', { who: 'You', by: 'HR' }],
@@ -21,7 +22,7 @@ const log: IRoundLog = {
 test('the numbers for funnels are counted from the log', () => {
   assert.deepEqual(roundResult(log, 'You'), {
     outcome: 'finished', winner: 'player', played_seconds: 60, offer_seconds: 12.3, first_offer_second: 12.3, offer_pickups: 2,
-    rivals_burnt: 7, burnouts: 1, hits_taken: 1, pauses: 1, level: 3,
+    rivals_burnt: 7, burnouts: 1, hits_taken: 1, pauses: 1, level: 3, difficulty: 0.25,
     upgrades_offered: ['speed', 'heal', 'jump'], upgrades_taken: ['heal'], skill_uses: { spam: 2, sick: 1 },
   })
 })

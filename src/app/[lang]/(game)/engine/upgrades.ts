@@ -77,7 +77,8 @@ export const shoutOf = (id: TUpgradeId, { upgrades, hrUpgrades }: TGameTexts, is
   return `${title}!`
 }
 
-export const levelCost = (level: number) => level + 1
+/** 2, 3, 5, 6, 8, 9, 11… rivals. */
+export const levelCost = (level: number) => Math.floor(level * 1.5 + 0.5)
 
 const CARDS_COUNT = 3
 

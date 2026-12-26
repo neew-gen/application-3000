@@ -2,17 +2,30 @@ import { makeSavedValue } from '../savedValue.ts'
 
 export const savedSound = makeSavedValue('sound')
 export const isSoundOn = () => savedSound.read() !== 'off'
+export const savedVoices = makeSavedValue('voices')
+/** Funny for a round or two, then annoying: a new player hears no voices until asks for them. */
+export const areVoicesOn = () => savedVoices.read() === 'on'
 
 let context: AudioContext | undefined
 let activeVoices = 0
 
 export const toggleSound = () => savedSound.save(isSoundOn() ? 'off' : 'on')
+export const toggleVoices = () => savedVoices.save(areVoicesOn() ? 'off' : 'on')
+
+/** Saved with every round to see how many players want the voices. */
+export const soundMode = () => {
+  if (!isSoundOn()) return 'off'
+  return areVoicesOn() ? 'all' : 'no_voices'
+}
 
 /** Browsers allow sound only after a click, so the start button calls this. */
 export const unlockSound = () => {
   // A browser driven by a test plays in the background: nobody should hear it.
   if (navigator.webdriver) return
-  context ??= new AudioContext()
+  if (!context) {
+    context = new AudioContext()
+    void loadVoices(context)
+  }
   void context.resume()
 }
 
@@ -61,86 +74,45 @@ export const sounds = {
   siren: () => beep({ from: 500, to: 900, seconds: 0.45, wave: 'square', volume: 0.035 }),
 }
 
-const VOWEL_FREQUENCIES: Record<string, [number, number]> = {
-  а: [800, 1300],
-  я: [750, 1500],
-  о: [500, 850],
-  ё: [480, 1000],
-  у: [320, 700],
-  ю: [320, 900],
-  е: [480, 1900],
-  э: [560, 1750],
-  и: [300, 2250],
-  ы: [340, 1600],
-  a: [800, 1300],
-  e: [480, 1900],
-  i: [300, 2250],
-  o: [500, 850],
-  u: [320, 700],
-  y: [340, 1600],
+const VOICES = {
+  applicant: ['man-1', 'man-2', 'man-3', 'woman-1', 'woman-2'],
+  hr: ['hr-1', 'hr-2', 'hr-3'],
+  fury: ['fury-1', 'fury-2'],
 }
-const MAX_VOWELS = 12
+const LOUDNESS = { applicant: 0.35, hr: 0.45, fury: 0.6 }
 const MAX_VOICES = 3
 
-const vowelsOf = (text: string) => [...text.toLowerCase()].filter(letter => letter in VOWEL_FREQUENCIES).slice(0, MAX_VOWELS)
+const recordings = new Map<string, AudioBuffer>()
+let lastRecording = ''
 
-const createVowelFilter = (output: BaseAudioContext, sharpness: number) => {
-  const filter = output.createBiquadFilter()
-  filter.type = 'bandpass'
-  filter.Q.value = sharpness
-  return filter
+/** A game without voices is still a game, so a recording that did not load is just not heard. */
+const loadVoices = (output: AudioContext) => Promise.allSettled(Object.values(VOICES).flat().map(async name => {
+  const response = await fetch(`/sounds/${name}.mp3`)
+  const bytes = await response.arrayBuffer()
+  const recording = await output.decodeAudioData(bytes)
+  recordings.set(name, recording)
+}))
+
+const pickRecording = (who: keyof typeof VOICES) => {
+  const names = VOICES[who].filter(name => name !== lastRecording)
+  lastRecording = names[Math.floor(Math.random() * names.length)]
+  return recordings.get(lastRecording)
 }
 
-interface IGrowl { voice: OscillatorNode, pitch: number, startAt: number, endAt: number }
+interface IVoice { who: keyof typeof VOICES, speed: number, volume?: number }
 
-const addGrowl = ({ voice, pitch, startAt, endAt }: IGrowl) => {
-  const growl = voice.context.createOscillator()
-  const growlDepth = voice.context.createGain()
-  growl.frequency.value = 34
-  growlDepth.gain.value = pitch * 0.25
-  growl.connect(growlDepth).connect(voice.frequency)
-  growl.start(startAt)
-  growl.stop(endAt)
-}
-
-const canSpeak = (volume: number, isAngry: boolean) => !!isSoundOn() && volume >= 0.05 && (isAngry || activeVoices < MAX_VOICES)
-
-interface IVoice { pitch: number, volume?: number, isAngry?: boolean }
-
-export const babble = (text: string, { pitch, volume = 1, isAngry = false }: IVoice) => {
-  const vowels = vowelsOf(text)
-  if (!context || !vowels.length || !canSpeak(volume, isAngry)) return
-
-  const vowelSeconds = isAngry ? 0.15 : 0.095
-  const startAt = context.currentTime + 0.01
-  const endAt = startAt + vowels.length * vowelSeconds + 0.05
-
-  const voice = context.createOscillator()
-  const syllableGain = context.createGain()
-  const filters = [createVowelFilter(context, 5), createVowelFilter(context, 8)]
-  voice.type = 'sawtooth'
-  syllableGain.gain.setValueAtTime(0, startAt)
-  for (const filter of filters) voice.connect(filter).connect(syllableGain)
-  connectGain(syllableGain, context).gain.value = volume * (isAngry ? 0.9 : 0.5)
-
-  vowels.forEach((vowel, index) => {
-    const vowelAt = startAt + index * vowelSeconds
-    const isLast = index === vowels.length - 1
-    const vowelPitch = pitch * (isAngry ? 1 + index * 0.05 : 0.88 + Math.random() * 0.35)
-    voice.frequency.setValueAtTime(vowelPitch * 1.12, vowelAt)
-    voice.frequency.exponentialRampToValueAtTime(vowelPitch * (isLast ? 0.7 : 0.95), vowelAt + vowelSeconds)
-    filters.forEach((filter, filterIndex) => {
-      filter.frequency.setTargetAtTime(VOWEL_FREQUENCIES[vowel][filterIndex], vowelAt, 0.012)
-    })
-    syllableGain.gain.setTargetAtTime(1, vowelAt, 0.008)
-    syllableGain.gain.setTargetAtTime(0.05, vowelAt + vowelSeconds * 0.72, 0.01)
-  })
-  if (isAngry) addGrowl({ voice, pitch, startAt, endAt })
-
+/** Nobody says words, everybody only moans. The faster the recording, the higher the voice. */
+export const moan = ({ who, speed, volume = 1 }: IVoice) => {
+  if (!context || soundMode() !== 'all' || volume < 0.05 || (who !== 'fury' && activeVoices >= MAX_VOICES)) return
+  const recording = pickRecording(who)
+  if (!recording) return
+  const voice = context.createBufferSource()
+  voice.buffer = recording
+  voice.playbackRate.value = speed
+  connectGain(voice, context).gain.value = volume * LOUDNESS[who]
   activeVoices++
   voice.onended = () => {
     activeVoices--
   }
-  voice.start(startAt)
-  voice.stop(endAt)
+  voice.start()
 }

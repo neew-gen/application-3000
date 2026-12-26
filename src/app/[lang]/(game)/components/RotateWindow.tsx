@@ -4,10 +4,10 @@ import type { TPageTexts } from '@/i18n/ru'
 import { BUTTON_LOOKS } from '@/components/buttonLooks'
 import { ModalWindow } from '@/components/ModalWindow'
 
-interface IProps { language: TLanguage, texts: TPageTexts }
+interface IProps { language: TLanguage, texts: TPageTexts, onLeaderboard?: () => void }
 
 /** Covers the game on a phone held upright. */
-export function RotateWindow({ language, texts }: IProps) {
+export function RotateWindow({ language, texts, onLeaderboard }: IProps) {
   return (
     <ModalWindow title={texts.rotateTitle} className="z-3 hidden bg-sky phone:portrait:grid">
       <svg viewBox="0 0 120 90" aria-hidden className="mx-auto mb-4 h-28 fill-white stroke-ink stroke-5" strokeLinejoin="round" strokeLinecap="round">
@@ -16,7 +16,9 @@ export function RotateWindow({ language, texts }: IProps) {
         <path d="M66 12q24 0 26 20m-9-7 9 9 9-9" className="fill-none stroke-brand" />
       </svg>
       <p className="mb-5 text-lg leading-[1.45]">{texts.rotateNote}</p>
-      <div className="text-right"><Link href={`/${language}/leaderboard`} className={BUTTON_LOOKS.quiet}>{texts.leaderboard}</Link></div>
+      <div className="text-right">
+        <Link href={`/${language}/leaderboard`} className={BUTTON_LOOKS.quiet} onNavigate={onLeaderboard}>{texts.leaderboard}</Link>
+      </div>
     </ModalWindow>
   )
 }

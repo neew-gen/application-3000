@@ -24,19 +24,25 @@ export function EndWindow({ texts, gameTexts, round, saving, onAgain, onMenu, on
   const hasWon = winnerIs === 'player'
   const seconds = results.find(({ name }) => name === gameTexts.you)?.seconds ?? 0
   const scores = {
-    share: fill(texts.seconds, { n: seconds.toFixed(1) }),
+    seconds: fill(texts.seconds, { n: seconds.toFixed(1) }),
     burnt: String(rivalsBurnt),
     level: String(level),
     offers: hasWon ? '+1' : '0',
   }
   return (
-    <ModalWindow wide interruptsFight title={verdict} band={hasWon ? 'yellow' : 'red'}>
-      <div aria-hidden className="absolute -top-7 right-6 animate-stamp"><Stamp className="text-4xl">{hasWon ? gameTexts.offer : gameTexts.stamp}</Stamp></div>
-      <p className="mb-4 text-lg leading-[1.45] short:mb-3 short:text-base">
-        {letter} {!hasWon && fill(texts.winnerHeld, { name: winner, n: results[0].seconds.toFixed(1) })}
+    <ModalWindow
+      wide interruptsFight title={verdict} band={hasWon ? 'yellow' : 'red'}
+      sticker={(
+        <span aria-hidden className="float-right -mt-7 mr-6 ml-3 animate-stamp">
+          <Stamp className="text-4xl">{hasWon ? gameTexts.offer : gameTexts.stamp}</Stamp>
+        </span>
+      )}
+    >
+      <p className="mb-4 text-lg leading-[1.45] short:mb-2 short:text-base">
+        {letter} {!hasWon && fill(texts.winnerHeld, { n: results[0].seconds.toFixed(1) })}
       </p>
       <RoundScores texts={texts} scores={scores} saving={saving} />
-      <div className="flex flex-wrap justify-end gap-3">
+      <div className="flex flex-wrap justify-end gap-3 short:gap-x-2">
         <Button look="quiet" hotkey="KeyX" onClick={onMenu}>{texts.menu}</Button>
         <Button look="quiet" hotkey="KeyL" onClick={onLeaderboard}>{texts.leaderboard}</Button>
         <Button hotkey="Enter" onClick={onAgain}>{texts.again}</Button>

@@ -2,11 +2,12 @@ import type Phaser from 'phaser'
 import { fill } from '@/i18n/fill'
 import { isBurntOut, type Actor } from '../actors.ts'
 import type { Arena } from '../Arena.ts'
-import { ROUND, VIEW } from '../config.ts'
+import { HEADER_BOXES, SIREN_AT, VIEW } from '../config.ts'
 import { angleBetween, clamp, distance, pointInDirection, type IPoint } from '../geometry.ts'
-import { placings } from '../rules.ts'
-import { place } from '../textures.ts'
+import { place, skillKey } from '../textures.ts'
+import { clockOf } from '../clock.ts'
 import { levelCost } from '../upgrades.ts'
+import { Race } from './Race.ts'
 
 const INK = 0x221c26
 const RED = 0xe5303c
@@ -19,8 +20,15 @@ const GREY = 0x6d6472
 const PANEL_TOP = VIEW.height - 64
 const PANEL_MIDDLE = PANEL_TOP + 23
 const PANEL_BUTTON = { width: 170, height: 46, radius: 12 }
+const SKILL_BUTTON = { left: 625, width: 220, step: 232, iconRoom: 54 }
 const POINTER_ROOM = 110
+const FACE_ROOM = 95
 const SKILL_KEYS = ['Q', 'E'] as const
+
+const BOX_PADDING = 16
+/** Read in the middle of a fight: big, and jumps out when it changes. */
+const HEADLINE = { y: 150, size: 46, width: 1200, popScale: 1.6, popMs: 260 }
+const shrinkToFit = (text: Phaser.GameObjects.Text, width: number) => text.setScale(Math.min(1, width / text.width))
 
 const pointerShift = (y: number) => y > VIEW.height / 2 ? -POINTER_ROOM : POINTER_ROOM
 
@@ -36,10 +44,11 @@ export class Hud {
   private readonly clockText: Phaser.GameObjects.Text
   private readonly counterText: Phaser.GameObjects.Text
   private readonly offerText: Phaser.GameObjects.Text
-  private readonly scoreText: Phaser.GameObjects.Text
+  private readonly race: Race
   private readonly levelText: Phaser.GameObjects.Text
-  private readonly hintText: Phaser.GameObjects.Text
+  private readonly headline: Phaser.GameObjects.Text
   private readonly skillTexts: Phaser.GameObjects.Text[]
+  private readonly skillIcons: Phaser.GameObjects.Image[]
 
   constructor(arena: Arena) {
     this.arena = arena
@@ -48,12 +57,14 @@ export class Hud {
     place(arena.add.image(0, 0, 'header'), 'header').setScrollFactor(0).setDepth(90)
     this.panelBars = arena.add.graphics().setScrollFactor(0).setDepth(91)
     this.clockText = this.addText(800, 40, 36).setOrigin(0.5)
-    this.counterText = this.addText(1560, 40, 30).setOrigin(1, 0.5)
-    this.offerText = this.addText(300, 42, 22).setOrigin(0, 0.5)
-    this.scoreText = this.addText(885, 42, 22).setOrigin(0, 0.5)
+    this.counterText = this.addText(HEADER_BOXES.counter.left + HEADER_BOXES.counter.width / 2, 40, 26).setOrigin(0.5)
+    this.offerText = this.addText(HEADER_BOXES.offer.left + HEADER_BOXES.offer.width / 2, 40, 26).setOrigin(0.5)
+    this.race = new Race(arena)
     this.levelText = this.addText(530, PANEL_MIDDLE, 20).setOrigin(0.5)
-    this.skillTexts = [710, 890].map(x => this.addText(x, PANEL_MIDDLE, 20).setOrigin(0.5))
-    this.hintText = this.addText(800, 122, 30).setOrigin(0.5).setStroke('#221c26', 10)
+    const skillLefts = SKILL_KEYS.map((_, i) => SKILL_BUTTON.left + i * SKILL_BUTTON.step)
+    this.skillTexts = skillLefts.map(left => this.addText(left + SKILL_BUTTON.iconRoom, PANEL_MIDDLE, 20).setOrigin(0, 0.5))
+    this.skillIcons = skillLefts.map(left => arena.add.image(left - 12, PANEL_TOP - 9, skillKey('spam')).setScrollFactor(0).setDepth(92).setVisible(false))
+    this.headline = this.addText(VIEW.width / 2, HEADLINE.y, HEADLINE.size).setOrigin(0.5).setStroke('#221c26', 14)
     this.offerPointer = place(arena.add.image(0, 0, 'pointer'), 'pointer').setScrollFactor(0).setDepth(80)
     this.offerPointerIcon = place(arena.add.image(0, 0, 'offer'), 'offer').setScrollFactor(0).setDepth(81)
     this.benefitsPointer = place(arena.add.image(0, 0, 'pointer'), 'pointer').setScrollFactor(0).setDepth(78)
@@ -65,21 +76,24 @@ export class Hud {
 
   updateTexts(secondsLeft: number) {
     const { texts, player, offer, randomEvents, applicationsThrown } = this.arena
-    const isEnding = secondsLeft <= ROUND.sirenAt
-    const clock = `${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, '0')}`
+    const isEnding = secondsLeft <= SIREN_AT
+    const clock = clockOf(secondsLeft)
     const endingHint = offer.isHeldBy(player) ? texts.keepIt : texts.finishThem
-    this.clockText.setText(clock).setColor(isEnding ? '#ffd21f' : '#ffffff')
-    this.counterText.setText(fill(texts.counter, { n: applicationsThrown }))
-    this.offerText.setText(this.offerNews())
-    this.updateScore()
+    const clockColor = isEnding ? '#ffd21f' : '#ffffff'
+    this.clockText.setText(clock)
+    // The same color again would still paint the text and send it to the video chip.
+    if (this.clockText.style.color !== clockColor) this.clockText.setColor(clockColor)
+    shrinkToFit(this.counterText.setText(fill(texts.counter, { n: applicationsThrown })), HEADER_BOXES.counter.width - BOX_PADDING * 2)
+    shrinkToFit(this.offerText.setText(this.offerNews()), HEADER_BOXES.offer.width - BOX_PADDING * 2)
+    this.race.update()
     this.levelText.setText(fill(texts.level, { n: player.level }))
-    this.hintText.setText(isEnding ? endingHint : randomEvents.news)
+    this.showHeadline(isEnding ? endingHint : randomEvents.news, isEnding)
   }
 
   redraw() {
     this.redrawPlayerArrow()
     this.healthBars.clear()
-    const actorsInFight = this.arena.everyone.filter(actor => !isBurntOut(actor))
+    const actorsInFight = this.arena.everyone.filter(actor => !isBurntOut(actor) && this.arena.isNearScreen(actor))
     for (const actor of actorsInFight) this.drawHealth(actor)
     for (const actor of actorsInFight) this.drawShield(actor)
     if (this.arena.decoy.actor) this.drawShield(this.arena.decoy.actor)
@@ -108,15 +122,12 @@ export class Hud {
     this.addText(1500, PANEL_MIDDLE, 20).setOrigin(0.5).setText(`Esc  ${texts.pause}`)
   }
 
-  /** The round is a race for seconds: yours against whoever is ahead of the others. */
-  private updateScore() {
-    const { texts, player, hr, offer } = this.arena
-    const [rival] = placings(offer.secondsHeld).filter(({ name }) => name !== player.name)
-    const own = offer.secondsHeld.get(player.name) ?? 0
-    const rivalSeconds = rival?.seconds ?? 0
-    this.scoreText
-      .setText(fill(texts.score, { own: own.toFixed(1), rival: rival?.name ?? hr.name, seconds: rivalSeconds.toFixed(1) }))
-      .setColor(own > rivalSeconds ? '#ffd21f' : '#ffffff')
+  private showHeadline(words: string, isEnding: boolean) {
+    if (words === this.headline.text) return
+    this.headline.setText(words).setColor(isEnding ? '#ffd21f' : '#ffffff')
+    const scale = Math.min(1, HEADLINE.width / Math.max(1, this.headline.width))
+    this.arena.tweens.killTweensOf(this.headline)
+    this.arena.tweens.add({ targets: this.headline.setScale(scale * HEADLINE.popScale), scale, duration: HEADLINE.popMs, ease: 'Back.Out' })
   }
 
   private offerNews(): string {
@@ -184,19 +195,25 @@ export class Hud {
 
   private drawSkill(key: typeof SKILL_KEYS[number], index: number) {
     const { skills, texts } = this.arena
-    const { width, height, radius } = PANEL_BUTTON
+    const { height, radius } = PANEL_BUTTON
+    const { width, step } = SKILL_BUTTON
     const name = skills.nameOf(key)
     const readyShare = skills.readyShare(name)
     const readyColor = name === 'sick' || name === 'move' ? BLUE : RED
-    const left = 625 + index * 180
-    this.skillTexts[index].setText(`${key}  ${texts.skills[name]}`)
+    const left = SKILL_BUTTON.left + index * step
+    const icon = this.skillIcons[index]
+    if (!icon.visible || icon.texture.key !== skillKey(name)) place(icon, skillKey(name)).setOrigin(0).setVisible(true)
+    shrinkToFit(this.skillTexts[index].setText(`${index + 1}  ${texts.skills[name]}`), width - SKILL_BUTTON.iconRoom - 14)
     this.panelBars.fillStyle(INK).fillRoundedRect(left, PANEL_TOP, width, height, radius)
     this.panelBars.fillStyle(readyShare === 1 ? readyColor : GREY)
     this.panelBars.fillRoundedRect(left + 4, PANEL_TOP + 4, Math.max(18, (width - 8) * readyShare), height - 8, 9)
   }
 
   private redrawOfferPointer() {
-    const { onScreen, edge, isOutside } = this.locate(this.arena.offer)
+    const { offer } = this.arena
+    const { onScreen, edge, isOutside } = this.locate(offer)
+    // The offer over the head is under the header, but the holder is seen: the pointer must not cover the face.
+    if (offer.holder && !this.locate(offer.holder).isOutside) edge.x += edge.x > VIEW.width / 2 ? -FACE_ROOM : FACE_ROOM
     this.offerPointer.setVisible(isOutside)
     this.offerPointerIcon.setVisible(isOutside)
     if (!isOutside) return
@@ -205,8 +222,9 @@ export class Hud {
   }
 
   private redrawBenefitsPointer() {
-    const { benefits } = this.arena.randomEvents
-    const { onScreen, edge, isOutside } = this.locate(benefits ?? this.arena.player)
+    const { player, randomEvents } = this.arena
+    const benefits = randomEvents.closestBenefits(player)
+    const { onScreen, edge, isOutside } = this.locate(benefits ?? player)
     const isVisible = !!benefits && isOutside
     this.benefitsPointer.setVisible(isVisible)
     this.benefitsPointerIcon.setVisible(isVisible)

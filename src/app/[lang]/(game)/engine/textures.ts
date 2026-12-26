@@ -1,39 +1,38 @@
 import type Phaser from 'phaser'
 import type { TGameTexts } from '@/i18n/ru'
 import * as art from './art.ts'
+import { allContenderTextures } from './characters/contenders/textures.ts'
+import { crowdTextures } from './characters/crowd.ts'
+import { hrTextures } from './characters/hr.ts'
+import { commonTextures } from './characters/parts.ts'
 import { COMBOS } from './combos.ts'
 import { PLATFORMS, VIEW } from './config.ts'
+import type { TSkillName } from './arena/Skills.ts'
+import { STICKER_BOX, stickerSvg } from './stickers/shapes.ts'
+import { SKILL_STICKERS } from './stickers/skillStickers.ts'
 import { HR_UPGRADES, UPGRADES, shoutOf } from './upgrades.ts'
 
-const FIGURE_SCALE = 0.62
-export const HR_SCALE = 1.05
-const PIXEL_DENSITY = 2
+/** The picture on a phone is 1600 pixels wide, as many as the game counts: bigger textures only take memory. */
+const PIXEL_DENSITY = { computer: 2, phone: 1 }
 
 interface IViewBox { x: number, y: number, width: number, height: number }
-interface ITexture { key: string, svg: string, box: IViewBox, scale: number }
-
-const FIGURE_BOX: IViewBox = { x: -145, y: -260, width: 290, height: 280 }
-const SHEET_BOX: IViewBox = { x: -78, y: -248, width: 156, height: 214 }
-const HR_BOX: IViewBox = { x: -95, y: -150, width: 190, height: 156 }
+export interface ITexture { key: string, svg: string, box: IViewBox, scale: number }
 
 const DIRECTIONS = [1, -1] as const
-const DAMAGE_STAGES = [0, 1, 2] as const
-const REDNESS_LEVELS = [0, 1, 2, 3, 4]
+const placingByKey = new Map<string, { originX: number, originY: number, scale: number }>()
 
-const originByKey = new Map<string, [number, number]>()
-
-export const sheetKey = (sheetId: string, damageStage: number, direction: number) => `sheet:${sheetId}:${damageStage}:${direction}`
-export const hrKey = (redness: number, hasOffer: boolean, pose: art.THrPose) => `hr:${redness}:${hasOffer}:${pose}`
 export const bubbleKey = (text: string, tailSide: number) => `bubble:${text}:${tailSide}`
 
+export const skillKey = (name: TSkillName) => `skill:${name}`
+
 export const place = (image: Phaser.GameObjects.Image, key: string) => {
-  const [originX, originY] = originByKey.get(key)!
-  return image.setTexture(key).setOrigin(originX, originY).setScale(1 / PIXEL_DENSITY)
+  const { originX, originY, scale } = placingByKey.get(key)!
+  return image.setTexture(key).setOrigin(originX, originY).setScale(scale)
 }
 
-const drawTexture = async (textures: Phaser.Textures.TextureManager, { key, svg, box, scale }: ITexture) => {
-  const width = Math.ceil(box.width * scale * PIXEL_DENSITY)
-  const height = Math.ceil(box.height * scale * PIXEL_DENSITY)
+const drawTexture = async (textures: Phaser.Textures.TextureManager, { key, svg, box, scale }: ITexture, density: number) => {
+  const width = Math.ceil(box.width * scale * density)
+  const height = Math.ceil(box.height * scale * density)
   const viewBox = `${box.x} ${box.y} ${box.width} ${box.height}`
   const source = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" width="${width}" height="${height}">${svg}</svg>`
 
@@ -45,49 +44,12 @@ const drawTexture = async (textures: Phaser.Textures.TextureManager, { key, svg,
   canvas.width = width
   canvas.height = height
   canvas.getContext('2d')!.drawImage(image, 0, 0, width, height)
-  textures.addCanvas(key, canvas)
-  originByKey.set(key, [-box.x / box.width, -box.y / box.height])
+  // Not addCanvas: it reads every picture back from the video card and keeps a copy, more than a second at the start.
+  textures.create(key, [canvas], width, height)!.add('__BASE', 0, 0, 0, width, height)
+  placingByKey.set(key, { originX: -box.x / box.width, originY: -box.y / box.height, scale: 1 / density })
 }
-
-const sheetTextures = ({ sheets, sadSheets, playerSheet, stamp }: TGameTexts): ITexture[] => {
-  const people = sheets.map((lines, index) => ({
-    id: String(index),
-    look: art.LOOKS[index % art.LOOKS.length],
-    lines,
-    sadLines: sadSheets[index % sadSheets.length],
-    isYellow: false,
-  }))
-  people.push({ id: 'you', look: art.LOOKS[0], lines: playerSheet, sadLines: sadSheets[1], isYellow: true })
-
-  return people.flatMap(({ id, look, lines, sadLines, isYellow }) =>
-    DIRECTIONS.flatMap(direction => DAMAGE_STAGES.map(damageStage => ({
-      key: sheetKey(id, damageStage, direction),
-      svg: art.sheet({ look, damageStage, lines: damageStage === 2 ? sadLines : lines, direction, stamp, isYellow }),
-      box: SHEET_BOX,
-      scale: FIGURE_SCALE,
-    }))))
-}
-
-const bodyTextures = (): ITexture[] => {
-  const svgByKey = {
-    laptop: art.laptopArm(),
-    wave: art.wavingArm(),
-    ball: art.crumpledSheet(),
-    ...Object.fromEntries(art.LEGS_POSES.map(pose => [`legs:${pose}`, art.legs(pose)])),
-  }
-  return Object.entries(svgByKey).map(([key, svg]) => ({ key, svg, box: FIGURE_BOX, scale: FIGURE_SCALE }))
-}
-
-const hrTextures = (): ITexture[] => REDNESS_LEVELS.flatMap(redness =>
-  [true, false].flatMap(hasOffer => art.HR_POSES.map(pose => ({
-    key: hrKey(redness, hasOffer, pose),
-    svg: art.hr(redness, hasOffer, pose),
-    box: HR_BOX,
-    scale: HR_SCALE,
-  }))))
 
 const redPhrases = (texts: TGameTexts) => [
-  ...texts.refusals,
   ...texts.rage,
   ...HR_UPGRADES.map(({ id }) => shoutOf(id, texts, true)),
   texts.alreadyRed,
@@ -99,6 +61,7 @@ const redPhrases = (texts: TGameTexts) => [
 
 const whitePhrases = (texts: TGameTexts) => [
   ...texts.pitches,
+  ...Object.values(texts.contenderShouts).flat(),
   ...texts.spam,
   ...UPGRADES.map(({ id }) => shoutOf(id, texts)),
   texts.hello,
@@ -138,6 +101,13 @@ const cardTextures = ({ vacancies, siteColor }: TGameTexts): ITexture[] => PLATF
   }
 })
 
+const skillTextures = (): ITexture[] => Object.entries(SKILL_STICKERS).map(([name, shapes]) => ({
+  key: skillKey(name as TSkillName),
+  svg: stickerSvg(shapes),
+  box: STICKER_BOX,
+  scale: 0.5,
+}))
+
 const singleTextures = (texts: TGameTexts): ITexture[] => [
   { key: 'offer', svg: art.offer(texts.offer), box: { x: -50, y: -52, width: 100, height: 92 }, scale: 0.95 },
   { key: 'benefits', svg: art.benefits(), box: { x: -40, y: -64, width: 80, height: 72 }, scale: 1.15 },
@@ -148,14 +118,17 @@ const singleTextures = (texts: TGameTexts): ITexture[] => [
 ]
 
 export const listTextures = (texts: TGameTexts): ITexture[] => [
-  ...sheetTextures(texts),
-  ...bodyTextures(),
-  ...hrTextures(),
+  ...commonTextures(),
+  ...crowdTextures(),
+  ...allContenderTextures(texts),
+  ...hrTextures(texts),
   ...bubbleTextures(texts),
   ...cardTextures(texts),
+  ...skillTextures(),
   ...singleTextures(texts),
 ]
 
-export const makeTextures = async (textures: Phaser.Textures.TextureManager, texts: TGameTexts) => {
-  await Promise.all(listTextures(texts).map(texture => drawTexture(textures, texture)))
+export const makeTextures = async (textures: Phaser.Textures.TextureManager, texts: TGameTexts, isOnPhone: boolean) => {
+  const density = isOnPhone ? PIXEL_DENSITY.phone : PIXEL_DENSITY.computer
+  await Promise.all(listTextures(texts).map(texture => drawTexture(textures, texture, density)))
 }

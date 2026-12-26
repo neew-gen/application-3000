@@ -1,7 +1,12 @@
 import { createContext, use } from 'react'
 import type { IScreenState } from './screen'
 
-interface IGameContext { loading: IScreenState['loading'], nickname: string | null, startGame: () => void }
+interface IGameContext {
+  loading: IScreenState['loading']
+  nickname: string | null
+  startGame: () => void
+  changeNickname: () => void
+}
 
 export const GameContext = createContext<IGameContext | null>(null)
 

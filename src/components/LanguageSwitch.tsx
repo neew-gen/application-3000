@@ -13,17 +13,21 @@ const remember = (language: TLanguage) => {
 
 interface IProps { current: TLanguage, label: string, page: '' | 'leaderboard' }
 
+const HALF = 'grid min-w-12 place-items-center px-2.5 font-game text-sm uppercase'
+
+/** Looks like the other buttons of the corner: two halves, the yellow one is on. */
 export function LanguageSwitch({ current, label, page }: IProps) {
   return (
-    <nav aria-label={label} className="flex gap-4 text-base">
+    <nav aria-label={label} className="flex h-12 divide-x-4 divide-ink overflow-hidden rounded-xl border-4 border-ink bg-white">
       {LANGUAGES.map(language => language === current
-        ? <span key={language} aria-current="page" className="font-bold">{LANGUAGE_NAMES[language]}</span>
+        ? <span key={language} aria-current="page" title={LANGUAGE_NAMES[language]} className={`${HALF} bg-menu`}>{language}</span>
         : (
           <Link
             key={language} href={page ? `/${language}/${page}` : `/${language}`} hrefLang={language} lang={language}
-            className="text-focus underline" onClick={() => remember(language)}
+            aria-label={LANGUAGE_NAMES[language]} title={LANGUAGE_NAMES[language]} onClick={() => remember(language)}
+            className={`${HALF} hover:bg-highlight focus-visible:-outline-offset-4`}
           >
-            {LANGUAGE_NAMES[language]}
+            {language}
           </Link>
         ))}
     </nav>

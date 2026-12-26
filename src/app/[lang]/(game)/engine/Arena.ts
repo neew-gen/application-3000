@@ -14,7 +14,9 @@ import { Ram } from './arena/Ram.ts'
 import { Shots } from './arena/Shots.ts'
 import { Skills } from './arena/Skills.ts'
 import { Speech } from './arena/Speech.ts'
-import { PLATFORMS, ROUND, THUMB_ROOM, VIEW, WORLD } from './config.ts'
+import { characteristicsOf } from './characteristics.ts'
+import { PLATFORMS, ROUND_LENGTHS, SIREN_AT, THUMB_ROOM, VIEW, WORLD, type TRoundLength } from './config.ts'
+import { isNear, type IPoint } from './geometry.ts'
 import { addFloors, drawMap, type ICard } from './map.ts'
 import type { IRoundLog } from './recorder.ts'
 import { placings, type IRoundResult } from './rules.ts'
@@ -25,6 +27,8 @@ export interface IRoundEnd { results: IRoundResult[], winner: string, winnerIs: 
 const { BLUR, HIDDEN } = Phaser.Core.Events
 const LONGEST_FRAME_MS = 50
 const SHORTEST_LOGGED_ROUND = 3
+/** The biggest figure with its name and health fits into it, and so does a step of the camera. */
+const SCREEN_MARGIN = 300
 
 export class Arena extends Phaser.Scene {
   readonly texts: TGameTexts
@@ -34,8 +38,11 @@ export class Arena extends Phaser.Scene {
   applicationsThrown = 0
   rivalsBurnt = 0
   botNicknames: string[] = []
+  roundSeconds: TRoundLength = ROUND_LENGTHS[0]
   isOver = false
   isPaused = false
+  /** From 0 to 1. */
+  difficulty = 0
   /** Random when it is not set. */
   opening?: TOpening
   player!: Applicant
@@ -77,7 +84,7 @@ export class Arena extends Phaser.Scene {
     const floors = addFloors(this, this.physicsZones, () => this.elapsedSeconds)
     this.cards = PLATFORMS.map((platform, i) => ({ ...platform, image: images[i], floor: floors[i] }))
     this.hr = new Recruiter(this)
-    this.player = new Applicant({ scene: this, name: this.texts.you, sheetId: 'you', x: 1960, y: 1200, isPlayer: true })
+    this.player = new Applicant({ scene: this, name: this.texts.you, lookId: 'you', x: 1960, y: 1200, isPlayer: true })
     this.physicsZones.push(this.hr.hitbox, this.player.hitbox)
     const { side, bottom } = this.isOnPhone ? THUMB_ROOM : { side: 0, bottom: 0 }
     this.cameras.main.setBounds(-side, -VIEW.header, WORLD.width + side * 2, WORLD.height + VIEW.header + bottom)
@@ -124,12 +131,15 @@ export class Arena extends Phaser.Scene {
   get isRunning() { return !this.isOver && !this.isPaused && !this.levels.choices.length }
   get everyone(): Actor[] { return [this.hr, this.player, ...this.bots.list] }
 
+  isNearScreen(point: IPoint) { return isNear(this.cameras.main.worldView, point, SCREEN_MARGIN) }
+
   pause() {
     if (!this.isRunning) return
     this.isPaused = true
     this.log('pause')
     this.stopTime()
-    this.game.events.emit('paused', [...this.player.takenUpgrades.keys()])
+    const { takenUpgrades, stats, health } = this.player
+    this.game.events.emit('paused', [...takenUpgrades.keys()], characteristicsOf(stats, health))
   }
 
   resume() {
@@ -172,20 +182,23 @@ export class Arena extends Phaser.Scene {
   }
 
   private redraw() {
-    for (const actor of this.everyone) actor.redraw(this.elapsedSeconds)
-    this.decoy.actor?.redraw(this.elapsedSeconds)
+    const { actor: decoy } = this.decoy
+    for (const actor of decoy ? [...this.everyone, decoy] : this.everyone) {
+      if (this.isNearScreen(actor)) actor.redraw(this.elapsedSeconds)
+      else actor.hide()
+    }
     this.speech.redraw()
     this.hud.redraw()
   }
 
   private updateClock() {
-    const secondsLeft = Math.max(0, Math.ceil(ROUND.seconds - this.elapsedSeconds))
+    const secondsLeft = Math.max(0, Math.ceil(this.roundSeconds - this.elapsedSeconds))
     this.hud.updateTexts(secondsLeft)
     if (secondsLeft === this.loggedSecondsLeft) return
     this.loggedSecondsLeft = secondsLeft
     this.logState()
     if (secondsLeft === 0) this.finish()
-    else if (secondsLeft <= ROUND.sirenAt) sounds.siren()
+    else if (secondsLeft <= SIREN_AT) sounds.siren()
   }
 
   private logState() {
@@ -235,6 +248,7 @@ export class Arena extends Phaser.Scene {
       held: this.offer.secondsHeld.get(this.player.name) ?? 0,
       rivalsBurnt: this.rivalsBurnt,
       level: this.player.level,
+      difficulty: this.difficulty,
       events: this.logEvents,
     }
     this.game.events.emit('round-log', log)

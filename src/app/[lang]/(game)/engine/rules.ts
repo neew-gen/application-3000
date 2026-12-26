@@ -36,18 +36,22 @@ export const canCollide = <Person>(a: IFlyingWord<Person>, b: IFlyingWord<Person
   a.from !== b.from && canReach(a, b.from) && canReach(b, a.from)
 
 export interface IPlatform { x: number, y: number, width: number }
-interface IClimb { platforms: IPlatform[], x: number, feet: number, targetX: number }
+/** chosen: the platform the runner is already on the way to. */
+interface IClimb { platforms: IPlatform[], x: number, feet: number, targetX: number, chosen?: IPlatform }
 
 const EDGE_MARGIN = 40
 const MIN_CLIMB = 100
 const MAX_CLIMB = 300
+/** Exactly between two platforms the runner would turn around every frame, so another one has to be clearly closer. */
+const LOYALTY = 80
 
-const closestStandingX = (platform: IPlatform, x: number) =>
+export const closestStandingX = (platform: IPlatform, x: number) =>
   Math.min(platform.x + platform.width - EDGE_MARGIN, Math.max(platform.x + EDGE_MARGIN, x))
 
-export const nextPlatform = ({ platforms, x, feet, targetX }: IClimb) => {
+export const nextPlatform = ({ platforms, x, feet, targetX, chosen }: IClimb) => {
   const detour = (platform: IPlatform) =>
     Math.abs(closestStandingX(platform, x) - x) + Math.abs(closestStandingX(platform, targetX) - targetX) * 0.6
+    - (platform.x === chosen?.x && platform.y === chosen.y ? LOYALTY : 0)
   const [best] = platforms
     .filter(({ y }) => y < feet - MIN_CLIMB && y > feet - MAX_CLIMB)
     .sort((a, b) => detour(a) - detour(b))

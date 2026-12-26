@@ -1,13 +1,13 @@
 import type Phaser from 'phaser'
 import { Applicant, isBurntOut, type Actor } from '../actors.ts'
 import type { Arena } from '../Arena.ts'
-import { bubbleWidth } from '../art.ts'
 import { ANGRY_SHIELD_DAMAGE, APPLICANT, BURN_EXPERIENCE, CHAIN_DISTANCE, CONTENDERS, LEECH_EVERY, MOST_HEALTH, WORLD } from '../config.ts'
 import { angleBetween, distance, pointInDirection, type IPoint } from '../geometry.ts'
 import { randomBetween, randomElement } from '../random.ts'
 import { canCollide } from '../rules.ts'
 import { sounds } from '../sound.ts'
-import { bubbleKey, place } from '../textures.ts'
+import { place } from '../textures.ts'
+import { shotLook } from './shotLook.ts'
 
 interface IShot {
   image: Phaser.GameObjects.Image
@@ -23,6 +23,7 @@ interface IShot {
   halfHeight: number
   damage: number
   until: number
+  turnAt?: (seconds: number) => number
 }
 /** at: where the word starts, the hand of its author when it is not set. */
 interface IThrow { from: Actor, to: IPoint, speed: number, target?: Actor, at?: IPoint, isHoming?: boolean, isFromBurst?: boolean }
@@ -57,12 +58,13 @@ export class Shots {
     if (from !== hr) this.arena.applicationsThrown++
     const { wordSize, damage, pierces } = from.stats
     const isPlayerShot = from === player
+    if (!at) from.lastThrow = elapsedSeconds
     const start = at ?? { x: from.x, y: from.y - HAND_HEIGHT }
     const angle = angleBetween(start, to)
     const velocityX = Math.cos(angle) * speed
-    const key = bubbleKey(text, velocityX < 0 ? 1 : -1)
+    const { key, half, scale: ownScale, turnAt } = shotLook(this.arena, { from, text, velocityX })
     const image = place(this.arena.add.image(start.x + Math.sign(velocityX) * 40, start.y, key), key)
-    const scale = image.scale * this.wordScale(from) * wordSize
+    const scale = image.scale * ownScale * wordSize
     image.setDepth(isPlayerShot ? 34 : 30).setScale(scale * 0.3)
     // Pale words belong to somebody else's duel and cannot hurt the player.
     if (target && target !== player && !isPlayerShot) image.setAlpha(0.45)
@@ -77,10 +79,11 @@ export class Shots {
       pierced: [],
       velocityX,
       velocityY: Math.sin(angle) * speed,
-      halfWidth: bubbleWidth(text) * scale,
-      halfHeight: 8 * wordSize,
+      halfWidth: half.x * ownScale * wordSize,
+      halfHeight: half.y * wordSize,
       damage,
       until: elapsedSeconds + (isPlayerShot ? 1.5 : 2.1),
+      turnAt,
     })
   }
 
@@ -131,17 +134,13 @@ export class Shots {
     offer.calmEnvy(by)
   }
 
-  private wordScale(from: Actor) {
-    if (from === this.arena.hr) return 0.85
-    return from === this.arena.player ? 0.75 : 0.65
-  }
-
   private moveShot(shot: IShot, people: Actor[], frameSeconds: number) {
     const { elapsedSeconds } = this.arena
     const { image } = shot
     if (shot.isHoming && shot.target) this.turnTo(shot, shot.target)
     image.x += shot.velocityX * frameSeconds
     image.y += shot.velocityY * frameSeconds
+    if (shot.turnAt) image.setAngle(shot.turnAt(elapsedSeconds))
     const victim = people.find(actor => this.canHurt(shot, actor) && this.isTouching(shot, actor))
     const decoy = this.touchedDecoy(shot)
     const shielded = [victim, decoy].find(actor => actor && elapsedSeconds < actor.shieldUntil)

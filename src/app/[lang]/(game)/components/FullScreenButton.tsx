@@ -1,19 +1,31 @@
 'use client'
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import type { TPageTexts } from '@/i18n/ru'
 import { Button } from '@/components/Button'
 import { ModalWindow } from '@/components/ModalWindow'
-import { fillPhoneScreen } from '../phone'
+import { fillPhoneScreen, isInstalled, isIphone } from '../phone'
 
 interface IProps { texts: TPageTexts }
 
-/** iPhone lets only a page opened from the home screen fill the screen, so there the button explains how to put it there. */
+const neverChanges = () => () => {}
+
+/** Safari shows this picture on the button instead of the word. */
+const ShareIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden className="mb-1 inline size-6 fill-none stroke-ink stroke-2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M8 10H5v11h14V10h-3M12 15V3M8 7l4-4 4 4" />
+  </svg>
+)
+
+/** On Android the button fills the screen at once. An iPhone does it only for a page opened from the home screen,
+ * a browser inside another app never does: there the button tells what to do. */
 export function FullScreenButton({ texts }: IProps) {
   const [isExplaining, setIsExplaining] = useState(false)
-  const handleClick = () => {
-    if (document.fullscreenEnabled) void fillPhoneScreen()
-    else setIsExplaining(true)
+  const isUseless = useSyncExternalStore(neverChanges, isInstalled, () => false)
+  const handleClick = async () => {
+    const isFilled = await fillPhoneScreen()
+    setIsExplaining(!isFilled)
   }
+  if (isUseless) return null
 
   return <>
     <button
@@ -26,10 +38,14 @@ export function FullScreenButton({ texts }: IProps) {
     </button>
     {isExplaining && (
       <ModalWindow title={texts.fullScreen}>
-        <ol className="mb-4 list-decimal pl-6 text-lg leading-[1.45] short:mb-3 short:text-base">
-          {texts.fullScreenSteps.map(step => <li key={step}>{step}</li>)}
-        </ol>
-        <p className="mb-4 text-muted short:mb-3 short:text-sm">{texts.hideBar}</p>
+        {isIphone()
+          ? <>
+              <p className="mb-2 text-lg short:text-base">{texts.fullScreenOnIphone}</p>
+              <ol className="mb-4 list-decimal pl-6 text-lg leading-[1.45] font-bold short:mb-3 short:text-base">
+                {texts.fullScreenSteps.map((step, i) => <li key={step}>{step} {i === 0 && <ShareIcon />}</li>)}
+              </ol>
+            </>
+          : <p className="mb-4 text-lg short:mb-3 short:text-base">{texts.noFullScreen}</p>}
         <div className="text-right"><Button autoFocus hotkey="Escape" onClick={() => setIsExplaining(false)}>{texts.understood}</Button></div>
       </ModalWindow>
     )}

@@ -28,8 +28,9 @@ export const keepKeysInGame = ({ getArena, isInRound, choose, signal }: IOptions
 
   // The windows have hotkeys too: whoever takes the key first marks it, so that Escape does not close the pause and open it again.
   window.addEventListener('keydown', event => {
-    if (event.defaultPrevented || event.repeat || !isInRound()) return
-    if (event.code === 'KeyM') toggleSound()
+    if (event.defaultPrevented || event.repeat) return
+    if (event.code === 'KeyM' && !(event.target instanceof HTMLInputElement)) toggleSound()
+    if (!isInRound()) return
     if (event.code === 'Escape' && getArena().isRunning) {
       event.preventDefault()
       getArena().pause()

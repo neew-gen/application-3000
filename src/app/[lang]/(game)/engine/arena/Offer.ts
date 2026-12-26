@@ -6,7 +6,7 @@ import { clamp, distance, type IPoint } from '../geometry.ts'
 import { randomBetween, randomElement } from '../random.ts'
 import { envyLevel } from '../rules.ts'
 import { sounds } from '../sound.ts'
-import { HR_SCALE, place } from '../textures.ts'
+import { place } from '../textures.ts'
 
 const WIDTH = 56
 const HEIGHT = 40
@@ -100,11 +100,9 @@ export class Offer {
 
   private stayWithHolder(holder: Actor, frameSeconds: number) {
     this.secondsHeld.set(holder.name, (this.secondsHeld.get(holder.name) ?? 0) + frameSeconds)
-    if (holder === this.arena.hr) {
-      this.zone.setPosition(holder.x + 50 * HR_SCALE, holder.feet - 138 * HR_SCALE)
-      return
-    }
-    this.zone.setPosition(holder.x, holder.feet - 200 * holder.figureScale)
+    const isHr = holder === this.arena.hr
+    this.zone.setPosition(holder.x, holder.feet - (isHr ? 212 : 200 * holder.figureScale))
+    if (isHr) return
     this.arena.levels.gainExperience(holder, frameSeconds / HOLD_EXPERIENCE_EVERY)
   }
 

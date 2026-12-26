@@ -8,12 +8,13 @@ import { place } from './textures.ts'
 type TFloor = Phaser.GameObjects.Zone & { body: Phaser.Physics.Arcade.StaticBody }
 export interface ICard extends IPlatform { image: Phaser.GameObjects.Image, floor: TFloor }
 
-export const drawMap = ({ add }: Phaser.Scene, { sections, footer }: TGameTexts, sectionColor = '#d3dae8') => {
+export const drawMap = ({ add }: Phaser.Scene, { sections, footer }: TGameTexts, sectionColor = '#bcc7dc') => {
   const fontFamily = 'Arial, sans-serif'
   sections.forEach((title, i) => {
     const x = 800 + (i % 3) * 1600
-    const y = 480 + Math.floor(i / 3) * 900
-    add.text(x, y, title, { fontFamily, fontStyle: 'bold', fontSize: 210, color: sectionColor }).setOrigin(0.5)
+    // In the gap between two rows of cards, otherwise they hide it.
+    const y = 540 + Math.floor(i / 3) * 920
+    add.text(x, y, title, { fontFamily, fontStyle: 'bold', fontSize: 170, color: sectionColor }).setOrigin(0.5)
   })
   const cardImages = PLATFORMS.map(({ x, y }, i) => place(add.image(x, y, `card:${i}`), `card:${i}`))
   add.rectangle(WORLD.width / 2, WORLD.ground + 150, WORLD.width + THUMB_ROOM.side * 2 + 20, 300, 0x3a3444).setStrokeStyle(6, 0x221c26)

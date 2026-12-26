@@ -1,15 +1,17 @@
 import Phaser from 'phaser'
 import type { TGameTexts } from '@/i18n/ru'
 import { Arena, type IRoundEnd } from './Arena.ts'
-import { GRAVITY, VIEW } from './config.ts'
+import type { ICharacteristic } from './characteristics.ts'
+import { GRAVITY, VIEW, type TRoundLength } from './config.ts'
 import { clamp } from './geometry.ts'
-import { isPhone } from '../phone.ts'
+import { isPhone, listenToTurns } from '../phone.ts'
 import type { ITouch } from './arena/PlayerControl.ts'
 import type { TSkillKey, TSkillName } from './arena/Skills.ts'
 import { keepKeysInGame } from './keepKeysInGame.ts'
+import { listenToMouse } from './listenToMouse.ts'
 import { MenuBackground } from './MenuBackground.ts'
 import type { IRoundLog } from './recorder.ts'
-import { babble, unlockSound } from './sound.ts'
+import { moan, unlockSound } from './sound.ts'
 import { makeTextures } from './textures.ts'
 import type { IUpgrade, TUpgradeId } from './upgrades.ts'
 
@@ -19,14 +21,14 @@ export type TGameEvent =
   | { type: 'started' }
   | { type: 'level-up', level?: number, choices: TUpgradeId[], taken: TUpgradeId[] }
   | { type: 'level-chosen', id: TUpgradeId }
-  | { type: 'paused', taken: TUpgradeId[] }
+  | { type: 'paused', taken: TUpgradeId[], characteristics: ICharacteristic[] }
   | { type: 'resumed' }
   | { type: 'ended', round: IRoundEnd }
   | { type: 'logged', log: IRoundLog }
 
 export interface IGameControls {
   allowSound: () => void
-  play: (botNicknames: string[]) => void
+  play: (options: { botNicknames: string[], roundSeconds: TRoundLength, difficulty: number }) => void
   resume: () => void
   showMenuBackground: () => void
   choose: (id: TUpgradeId) => void
@@ -44,8 +46,8 @@ export interface ITouchControls {
 
 /** A phone is wider than a monitor: the picture gets lower, fills the screen and everything in it gets bigger. */
 const LOWEST_PHONE_VIEW = 640
-const phoneViewHeight = () => {
-  const sides = [window.innerWidth, window.innerHeight]
+const phoneViewHeight = ({ clientWidth, clientHeight }: HTMLElement) => {
+  const sides = [clientWidth, clientHeight]
   return clamp(Math.round(VIEW.width * Math.min(...sides) / Math.max(...sides)), LOWEST_PHONE_VIEW, VIEW.height)
 }
 
@@ -93,7 +95,7 @@ export const startGame = (container: HTMLElement, texts: TGameTexts, onEvent: (e
 
   const loadGame = async (textures: Phaser.Textures.TextureManager) => {
     try {
-      await makeTextures(textures, texts)
+      await makeTextures(textures, texts, isOnPhone)
     }
     catch (error) {
       if (signal.aborted) return
@@ -103,6 +105,7 @@ export const startGame = (container: HTMLElement, texts: TGameTexts, onEvent: (e
     if (signal.aborted) return
     // Phaser ignores what is already prevented, so these listeners have to come after its own: called when Phaser is ready.
     keepKeysInGame({ getArena, isInRound, choose, signal })
+    if (!isOnPhone) listenToMouse({ container, getArena, isInRound, signal })
     showMenuBackground()
     onEvent({ type: 'ready', touch: isOnPhone ? touch : undefined })
   }
@@ -123,11 +126,13 @@ export const startGame = (container: HTMLElement, texts: TGameTexts, onEvent: (e
     type: Phaser.AUTO,
     parent: container,
     width: VIEW.width,
-    height: isOnPhone ? phoneViewHeight() : VIEW.height,
+    height: isOnPhone ? phoneViewHeight(container) : VIEW.height,
     // Fingers press the buttons of the page over the picture, the picture itself must not take them for a mouse.
     input: { mouse: !isOnPhone, touch: false },
     backgroundColor: '#dfe4ee',
     banner: false,
+    // Only the edges of whole pictures get smoother, and on a phone it doubles the work of the video chip.
+    render: { antialiasGL: !isOnPhone },
     scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
     // Physics goes with the screen: at 60 steps on a 120 Hz screen the runner trembles against the camera and looks blurred.
     physics: { default: 'arcade', arcade: { gravity: { x: 0, y: GRAVITY }, fixedStep: false } },
@@ -141,15 +146,17 @@ export const startGame = (container: HTMLElement, texts: TGameTexts, onEvent: (e
   }
 
   if (isOnPhone) {
-    matchMedia('(orientation: portrait)').addEventListener('change', ({ matches: isUpright }) => {
+    listenToTurns(isUpright => {
       if (isUpright && isInRound()) getArena().pause()
-    }, { signal })
-    // The browser hides and shows its bars.
-    window.addEventListener('resize', () => game.scale.setGameSize(VIEW.width, phoneViewHeight()), { signal })
+    }, signal)
+    // The browser hides and shows its bars. Not the window: on a turn an iPhone may tell its old size and never correct it.
+    const sizeObserver = new ResizeObserver(() => game.scale.setGameSize(VIEW.width, phoneViewHeight(container)))
+    sizeObserver.observe(container)
+    signal.addEventListener('abort', () => sizeObserver.disconnect())
   }
 
   game.events.on('round-log', (log: IRoundLog) => onEvent({ type: 'logged', log }))
-  game.events.on('paused', (taken: TUpgradeId[]) => onEvent({ type: 'paused', taken }))
+  game.events.on('paused', (taken: TUpgradeId[], characteristics: ICharacteristic[]) => onEvent({ type: 'paused', taken, characteristics }))
   game.events.on('resumed', () => onEvent({ type: 'resumed' }))
   game.events.on('level-up', (choices: IUpgrade[], taken: TUpgradeId[], level?: number) => {
     cardsReadyAt = performance.now() + CARDS_DELAY_MS
@@ -158,17 +165,17 @@ export const startGame = (container: HTMLElement, texts: TGameTexts, onEvent: (e
   game.events.on('level-chosen', (id: TUpgradeId) => onEvent({ type: 'level-chosen', id }))
   game.events.on('round-end', (round: IRoundEnd) => {
     onEvent({ type: 'ended', round })
-    babble(round.winnerIs === 'hr' ? texts.hrKeptIt : texts.hrLostIt, { pitch: 95 })
+    moan({ who: 'hr', speed: 0.9 })
   })
 
   return {
     allowSound: unlockSound,
-    play: botNicknames => {
+    play: options => {
       unlockSound()
       game.scene.stop('menu-background')
       game.scene.stop('arena')
       setScaleMode(Phaser.Scale.FIT)
-      getArena().botNicknames = botNicknames
+      Object.assign(getArena(), options)
       game.scene.start('arena')
       onEvent({ type: 'started' })
     },

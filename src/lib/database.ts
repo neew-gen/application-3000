@@ -7,10 +7,10 @@ const DATABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? 'http://127.0.0.1:5
 const PUBLISHABLE_KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? 'sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH'
 const FOREIGN_KEY_VIOLATION = '23503'
 
-export const RANKINGS = ['offers', 'share', 'burnt', 'level'] as const
+export const RANKINGS = ['offers', 'seconds', 'burnt', 'level'] as const
 export type TRanking = typeof RANKINGS[number]
 export type TPeriod = 'week' | 'all'
-export type TNicknameStatus = 'saved' | 'taken' | 'invalid'
+export type TNicknameStatus = 'saved' | 'taken' | 'invalid' | 'too_soon'
 export interface ILeader { place: number, nickname: string, score: number, isYou: boolean }
 export type TPlaces = Partial<Record<TRanking, number>>
 
@@ -35,14 +35,17 @@ const getSignedInClient = async () => {
   return signedInClient
 }
 
-export const takeNickname = async (wanted: string) => {
-  const { data: rows, error } = await (await getSignedInClient()).rpc('take_nickname', { wanted })
+/** The first nickname or a new one, the results stay. Numbered: a taken one gets a number after it instead of a refusal. */
+export const takeNickname = async (wanted: string, isNumbered: boolean) => {
+  const signedInClient = await getSignedInClient()
+  const { data: rows, error } = await signedInClient.rpc('take_nickname', { wanted, numbered: isNumbered })
   if (error) throw error
   return rows[0] as { status: TNicknameStatus, nickname: string }
 }
 
-export const startRound = async (language: TLanguage, device: 'computer' | 'phone') => {
-  const { data: roundId, error } = await (await getSignedInClient()).rpc('start_round', { language, device })
+export const startRound = async (language: TLanguage, device: 'computer' | 'phone', roundSeconds: number) => {
+  const signedInClient = await getSignedInClient()
+  const { data: roundId, error } = await signedInClient.rpc('start_round', { language, device, round_seconds: roundSeconds })
   if (error) throw error
   return roundId
 }
@@ -53,19 +56,22 @@ export const isUnknownPlayer = (error: unknown) => (error as { code?: string }).
 interface IFinishedRound { round_id: string, result: Record<string, Json>, events: Json }
 
 export const finishRound = async (round: IFinishedRound): Promise<TPlaces> => {
-  const { data: rows, error } = await (await getClient()).rpc('finish_round', { ...round })
+  const database = await getClient()
+  const { data: rows, error } = await database.rpc('finish_round', { ...round })
   if (error) throw error
   return Object.fromEntries(rows.map(({ ranking, place }) => [ranking, place]))
 }
 
-export const getLeaderboard = async (ranking: TRanking, period: TPeriod): Promise<ILeader[]> => {
-  const { data: rows, error } = await (await getClient()).rpc('get_leaderboard', { ranking, period })
+export const getLeaderboard = async (ranking: TRanking, period: TPeriod, roundSeconds: number): Promise<ILeader[]> => {
+  const database = await getClient()
+  const { data: rows, error } = await database.rpc('get_leaderboard', { ranking, period, round_seconds: roundSeconds })
   if (error) throw error
   return rows.map(({ is_you: isYou, ...leader }) => ({ ...leader, isYou }))
 }
 
 export const getBotNicknames = async () => {
-  const { data: nicknames, error } = await (await getClient()).rpc('get_bot_nicknames')
+  const database = await getClient()
+  const { data: nicknames, error } = await database.rpc('get_bot_nicknames')
   if (error) throw error
   return nicknames
 }

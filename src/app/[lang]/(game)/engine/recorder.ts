@@ -6,5 +6,6 @@ export interface IRoundLog {
   held: number
   rivalsBurnt: number
   level: number
+  difficulty: number
   events: [second: number, what: string, details?: unknown][]
 }

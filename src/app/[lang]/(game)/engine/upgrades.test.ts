@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { COMBOS } from './combos.ts'
+import { COMBOS, recipeOf } from './combos.ts'
 import { SICK_LEAVE } from './config.ts'
 import { DEFENCE_UPGRADES, HR_UPGRADES, PLAYER_UPGRADES, SURVIVAL_UPGRADES, UPGRADES, levelCost, offerUpgrades, playerCards, startingStats } from './upgrades.ts'
 
@@ -41,5 +41,16 @@ describe('upgrades', () => {
       assert.deepEqual([has(), has(parts[0]), has(parts[1]), has(...parts), has(...parts, id)], [false, false, false, true, false], id)
     }
   })
-  it('levels cost more and more', () => assert.deepEqual([1, 2, 3].map(levelCost), [2, 3, 4]))
+  it('levels cost more and more', () => assert.deepEqual([1, 2, 3, 4, 5].map(levelCost), [2, 3, 5, 6, 8]))
+})
+
+describe('recipeOf', () => {
+  it('knows the other half and whether the player has it', () => {
+    assert.deepEqual(recipeOf('fire', { taken: ['spam'], openCombos: ['spambot'] }), { combo: 'spambot', otherPart: 'spam', isOpen: true, isReady: true })
+    assert.deepEqual(recipeOf('spam', { taken: [], openCombos: [] }), { combo: 'spambot', otherPart: 'fire', isOpen: false, isReady: false })
+  })
+  it('is silent for a combo itself and for one collected in this round', () => {
+    assert.equal(recipeOf('spambot', { taken: [], openCombos: [] }), undefined)
+    assert.equal(recipeOf('fire', { taken: ['spam', 'spambot'], openCombos: ['spambot'] }), undefined)
+  })
 })

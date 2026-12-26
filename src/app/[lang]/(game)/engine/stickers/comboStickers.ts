@@ -1,0 +1,83 @@
+import type { TComboId } from '../combos.ts'
+import { crossedEye, envelope, monitor } from './parts.ts'
+import { circle, dot, ellipse, path, rotated, stroke, type IShape } from './shapes.ts'
+
+export const COMBO_STICKERS: Record<TComboId, IShape[]> = {
+  spambot: [
+    ...monitor([
+      stroke('M32 25l13 6M68 22l-12 8', 5),
+      dot([40, 36, 4]),
+      dot([61, 34, 4]),
+      stroke('M34 50l6-5 6 5 6-5 6 5 6-6'),
+    ], 'red'),
+    path('M12 12L4-1l19 10M86 8l9-11-20 9', 'red', 4.5),
+    path('M2 66l22-7 7 20-22 8zM70 60l22 5-5 22-22-6z', 'white', 4),
+    stroke('M10 71l10-3M13 78l9-3M75 69l10 2M73 76l10 3', 3),
+  ],
+  eternal: [
+    stroke('M62 58l12 8M56 64l10 11', 5),
+    stroke('M70 70l22 23', 13),
+    ...rotated([42, 37, 36], [ellipse([37, 36, 34, 26], 'white', 7)]),
+    stroke('M14 22l38 38M22 14l38 38M32 11l29 29M12 34l27 27M14 40l28-28M20 50l33-33M30 57l29-29M42 60l19-19', 2),
+    path('M30 21h12v10h10v12H42v10H30V43H20V31h10z', 'red', 4.5),
+    ...envelope([74, 8, 24, 17]),
+    stroke('M70 30l-7 5M82 34l-3 9'),
+  ],
+  pull: [
+    path('M52 10c-52-14-66 54-14 66l22 5 5-17-22-6C16 50 24 18 49 28l22 6 5-17z', 'red'),
+    path('M71 34l5-17-13-4-5 17zM60 81l5-17-13-4-5 17z', 'white'),
+    ...rotated([16, 80, 52], envelope([66, 38, 32, 24], 'yellow')),
+    stroke('M56 40l7 2M53 50l7 2', 3.5),
+  ],
+  nomad: [
+    stroke('M50 60C46 40 50 30 56 20', 8),
+    path('M56 20C40 4 24 12 20 24c12-6 24-6 36-4zM56 20c0-18 18-20 28-12-12 0-20 4-28 12zM56 20c18-4 30 6 32 20-10-12-20-16-32-20zM56 20c-14 4-20 14-18 26 4-12 10-18 18-26z', 'green', 4),
+    path('M20 52l60-2 3 28-62 2z', 'grey'),
+    path('M10 82l80-3 5 11-90 3z', 'grey'),
+    dot([51, 65, 4]),
+  ],
+  chain: [
+    ...envelope([36, 6, 40, 28]),
+    ...envelope([4, 28, 46, 32], 'yellow'),
+    ...envelope([22, 52, 58, 40]),
+    stroke('M80 62c14 0 2-20 12-24', 5),
+    path('M91 14l3 10 8-4-3 9 5 6-10 0-3 10-5-9-10 0 6-8-4-9 9 3z', 'orange', 4),
+  ],
+  ram: [
+    path('M26 34C4 36 2 16 10 4c2 14 10 18 24 16M74 32c22 0 24-20 15-31-1 14-9 18-23 17', 'cream'),
+    path('M22 24l56-3 4 60-58 4z', 'white'),
+    path('M24 85l58-4 1 6-58 5z', 'white', 4),
+    stroke('M32 38l14 6M70 36l-13 7', 5.5),
+    dot([41, 50, 4]),
+    dot([62, 49, 4]),
+    path('M40 62l24-1-2 13H42z', 'tongue', 4),
+    dot([47, 67, 2.4]),
+    dot([57, 67, 2.4]),
+    circle([52, 78, 6], undefined, 4),
+  ],
+  leech: [
+    path('M28 14l44-2 7 10-1 62-9 9-40 1-9-9-1-60z', 'purple'),
+    ellipse([50, 15, 22, 6], 'grey', 4.5),
+    stroke('M44 14l11-1'),
+    stroke('M32 36l12 5M68 34l-12 6', 5),
+    dot([41, 47, 3.5]),
+    dot([60, 46, 3.5]),
+    path('M30 58q20-7 41-1-2 18-20 18T30 58z', 'mouth', 4),
+    path('M36 57l8-1-3 12zM57 55l8 1-4 11z', 'white', 3),
+  ],
+  career: [
+    ellipse([26, 77, 24, 15], 'skin'),
+    ellipse([73, 80, 23, 14], 'green'),
+    crossedEye([17, 76]),
+    crossedEye([33, 76]),
+    path('M20 85h12v8q-6 7-12 0z', 'tongue', 3),
+    crossedEye([65, 79]),
+    crossedEye([80, 79]),
+    stroke('M67 89q6-4 11 0'),
+    path('M6 60l2-24c0-10 24-12 28-2 8 11 20 13 38 14 14 1 22 5 21 13l-2 5-50-1-3-6-10 1-1 6z', 'dark'),
+    stroke('M7 65h22M46 66h49', 7),
+    path('M12 28l0-26h24l0 27c-6 6-18 6-24-1z', 'white', 4.5),
+    stroke('M13 10h22M13 17h22', 3),
+    stroke('M46 45l7-6M54 48l6-6', 3.5),
+  ],
+}

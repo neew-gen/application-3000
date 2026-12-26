@@ -19,6 +19,8 @@
   --color-waiting: #9a9dab;
   --color-highlight: #fff4b8;
   --color-focus: #2b5fc4;
+  /* What the player already has. */
+  --color-owned: #5fd068;
   --animate-appear: appear 0.25s ease-out;
   --animate-stamp: stamp 0.25s 0.35s ease-in backwards;
 
@@ -34,11 +36,26 @@
 @custom-variant phone (@media (pointer: coarse) and (not (any-pointer: fine)));
 /* A phone on its side. */
 @custom-variant short (@media (max-height: 500px));
+/* A window next to another one: three cards in a row do not fit, one under another do. */
+@custom-variant narrow (@media (max-width: 900px) and (min-height: 501px));
 /* Nothing of the browser is on the screen. */
 @custom-variant filled (@media (display-mode: fullscreen) or (display-mode: standalone));
 
+/* Opened from the home screen lying on its side, an iPhone may call the screen lower than it is until it is turned, and a strip of
+   the page stays empty at the bottom. Only the largest height, lvh, is right at once, and there are no bars of the browser here. */
+@utility whole-screen {
+  position: fixed;
+  inset: 0;
+  @variant filled { bottom: auto; height: 100lvh; }
+}
+
 @layer base {
-  html, body { height: 100%; }
+  html, body {
+    height: 100%;
+    @variant filled { height: 100lvh; }
+  }
+  /* Two quick taps or two thumbs must not zoom the page, lists still scroll. An iPhone looks only at the touched element itself. */
+  * { touch-action: pan-x pan-y; }
   /* A fight is full of clicks and swipes: they must not select the text or turn the page back. */
   body { overflow: hidden; overscroll-behavior: none; user-select: none; background: var(--color-page); color: var(--color-ink); }
   button:not(:disabled) { cursor: pointer; }

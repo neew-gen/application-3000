@@ -1,8 +1,12 @@
 import { expect, test, type Page } from '@playwright/test'
 import type Phaser from 'phaser'
 import type { Arena } from '../src/app/[lang]/(game)/engine/Arena.ts'
+import { VACANCY_TEXT } from '../src/app/[lang]/(game)/engine/art.ts'
 import type { ICombo } from '../src/app/[lang]/(game)/engine/combos.ts'
+import { PLATFORMS } from '../src/app/[lang]/(game)/engine/config.ts'
 import type { IRoundLog } from '../src/app/[lang]/(game)/engine/recorder.ts'
+import { en } from '../src/i18n/en.ts'
+import { ru } from '../src/i18n/ru.ts'
 import { beginWithHr } from './beginWithHr.ts'
 import { playWithoutDatabase } from './withoutDatabase.ts'
 
@@ -115,6 +119,28 @@ test('two contenders join, hunt whoever has the offer and come back after a burn
   expect(result).toEqual({ names: ['Карьерист', 'Племянник'], targets: ['Вы', 'Вы'], left: 1, back: 2 })
 })
 
+test('late contenders come with the seconds of the leader, once', async ({ page }) => {
+  const result = await page.evaluate(() => {
+    const { arena, play } = window, { player, bots, offer, shots } = arena
+    arena.roundSeconds = 180
+    arena.levels.gainExperience = () => {}
+    shots.update = () => {}
+    offer.update = () => {}
+    offer.secondsHeld.set(player.name, 50)
+    const secondsOf = (name: string) => offer.secondsHeld.get(name)
+    const comeAt = (second: number) => { arena.elapsedSeconds = second; play(3); return [secondsOf('Вайб-кодер'), secondsOf('Сын маминой подруги')] }
+    const seen = [comeAt(89), comeAt(91.1)]
+    const news = arena.randomEvents.news
+    offer.secondsHeld.set(player.name, 100)
+    seen.push(comeAt(151))
+    shots.burnOut(bots.list.find(({ name }) => name === 'Вайб-кодер')!, arena.hr)
+    seen.push(comeAt(160))
+    return { seen, news }
+  })
+  expect(result.seen).toEqual([[undefined, undefined], [53.5, undefined], [53.5, 122], [53.5, 122]])
+  expect(result.news).toBe('Вайб-кодер опоздал, но ему засчитали 54 с')
+})
+
 test('a rival burnt out with the offer in hands takes a level of envy away', async ({ page }) => {
   const levels = await page.evaluate(() => {
     const { arena, play } = window, { player, offer, shots, bots } = arena
@@ -140,14 +166,16 @@ test('benefits give an upgrade to whoever comes first', async ({ page }) => {
     arena.shots.update = () => {}
     arena.bots.addNewcomer = () => {}
     randomEvents.dropBenefits()
-    const { x, y } = randomEvents.benefits!
-    const distanceToOffer = Math.hypot(x - arena.offer.x, y - arena.offer.y)
+    const [{ x, y }, ...others] = randomEvents.benefits
+    const distanceToOffer = Math.min(...randomEvents.benefits.map(({ x, y }) => Math.hypot(x - arena.offer.x, y - arena.offer.y)))
+    const distanceToOthers = Math.min(...others.map(other => Math.hypot(x - other.x, y - other.y)))
     player.hitbox.body.reset(x, y)
     play(2)
-    return { distanceToOffer, isTaken: !randomEvents.benefits, level: player.level, cards: arena.levels.choices.length }
+    return { distanceToOffer, distanceToOthers, left: randomEvents.benefits.length, level: player.level, cards: arena.levels.choices.length }
   })
   expect(result.distanceToOffer).toBeGreaterThan(600)
-  expect(result).toMatchObject({ isTaken: true, level: 1, cards: 3 })
+  expect(result.distanceToOthers).toBeGreaterThan(1100)
+  expect(result).toMatchObject({ left: 2, level: 1, cards: 3 })
   await expect(page.getByRole('dialog', { name: /^Соцпакет/ }).getByRole('button')).toHaveCount(3)
 })
 
@@ -158,11 +186,12 @@ test('a round may begin with an unattended offer or with the offer at a contende
     game.scene.stop('arena')
     game.scene.start('arena')
     play(4)
-    const score = arena.children.list.map(one => (one as { text?: string }).text).find(text => text?.startsWith('Вы:'))
+    const texts = arena.children.list.map(one => one as unknown as { text?: string, y: number, scrollFactorX: number })
+    const score = texts.filter(({ text, y, scrollFactorX }) => text && y === 53 && scrollFactorX === 0).map(({ text }) => text)
     return { holder: arena.offer.holder?.name, hr: arena.hr.hasOffer, score }
   }, opening)
-  expect(await begin('ground')).toEqual({ holder: undefined, hr: false, score: expect.stringContaining('HR: 0.0') })
-  expect(await begin('contender')).toEqual({ holder: 'Племянник', hr: false, score: expect.stringContaining('Племянник:') })
+  expect(await begin('ground')).toEqual({ holder: undefined, hr: false, score: ['HR', '0.0 с'] })
+  expect(await begin('contender')).toEqual({ holder: 'Племянник', hr: false, score: ['Племянник', expect.stringMatching(/^\d+\.\d с$/)] })
 })
 
 const FLAGS = { spambot: 'endlessSpam', eternal: 'angryShield', pull: 'stealingJump', nomad: 'leavesDecoy', chain: 'chainsBursts', ram: 'rams', leech: 'healsByHits', career: 'growsByBurns' }
@@ -388,15 +417,18 @@ test('a rival burnt out without the offer teaches more than with it', async ({ p
   expect(learnt).toEqual({ hunter: 2.5, holder: 0.5 })
 })
 
-test('a contender comes stronger when a rival is far ahead', async ({ page }) => {
+test('a contender comes stronger when a rival is far ahead, even more so in a hard game', async ({ page }) => {
   const levels = await page.evaluate(() => {
-    const { bots, offer, player } = window.arena
-    const levelOfNewContender = () => bots.addContender(0).level
-    const atStart = levelOfNewContender()
+    const { arena } = window, { bots, offer, player } = arena
+    const levelOfNewContender = (difficulty: number) => {
+      arena.difficulty = difficulty
+      return bots.addContender(0).level
+    }
+    const atStart = levelOfNewContender(1)
     offer.secondsHeld.set(player.name, 21)
-    return { atStart, later: levelOfNewContender() }
+    return { atStart, easy: levelOfNewContender(0), hard: levelOfNewContender(1) }
   })
-  expect(levels.later - levels.atStart).toBe(4)
+  expect(levels).toEqual({ atStart: 1, easy: 5, hard: 11 })
 })
 
 test('a card tells what it combines with only after the combo is found', async ({ page }) => {
@@ -410,11 +442,23 @@ test('a card tells what it combines with only after the combo is found', async (
   const card = page.getByRole('button', { name: /Мама знает директора/ })
   await showCards()
   await expect(card).toBeVisible()
+  await expect(card).toContainText('+?=?')
   await expect(card).not.toContainText('Блат')
   await page.evaluate(() => { window.arena.levels.choose('direct') })
   await takeCombo(page, 'pull')
   await showCards()
   await expect(card).toContainText('Соберёт связку «Блат»')
+})
+
+test('a card taken once says so, and the window lists what the player has', async ({ page }) => {
+  await page.evaluate(() => {
+    const { levels, player } = window.arena
+    player.takenUpgrades.clear()
+    player.takenUpgrades.set('spam', 1)
+    do { levels.choices = []; levels.giveUpgrade(player) } while (!levels.choices.some(({ id }) => id === 'spam'))
+  })
+  await expect(page.getByRole('button', { name: /Уже есть/ })).toHaveCount(1)
+  await expect(page.getByRole('button', { name: /Уже есть/ })).toContainText('Нейронка по подписке')
 })
 
 test('a combo begun in this round is shown in the pause without its other half', async ({ page }) => {
@@ -433,7 +477,7 @@ test('a collected combo opens in the pause and stays open in the menu', async ({
   await takeCombo(page, 'pull')
   await page.evaluate(() => { window.arena.pause() })
   await page.getByRole('button', { name: 'Связки' }).click()
-  await expect(cards).toHaveText([/^Блат.*В этом раунде$/])
+  await expect(cards).toHaveText([/^✓ Блат/])
   await page.getByRole('button', { name: 'Понятно' }).click()
   await page.getByRole('button', { name: 'В меню' }).click()
   await expect(page.getByRole('dialog', { name: 'Пауза' })).toBeHidden()
@@ -515,7 +559,7 @@ for (const fps of [60, 120, 144]) {
       play(fps, fps, true)
       for (let i = 0; i < fps / 2; i++) {
         play(1, fps, true)
-        seen.push(arena.player['parts'].body.x - camera.scrollX)
+        seen.push(arena.player['figure'].parts.body.x - camera.scrollX)
       }
       return Math.max(...seen.slice(1).map((x, i) => Math.abs(x - seen[i])))
     }, fps)
@@ -582,17 +626,55 @@ test('the crowd goes mad at the player with the offer, even in a far corner, and
   expect(mad[2]).toBe(0)
 })
 
+test('a jump forgives: two quick presses reach the next card, the edge and an early press count', async ({ page }) => {
+  const seen = await page.evaluate(() => {
+    const { arena, play } = window, { player, playerControl, hr } = arena, { body } = player.hitbox
+    arena.bots.addNewcomer = () => {}
+    arena.hrBehaviour.update = () => {}
+    hr.hitbox.body.reset(4500, 1677)
+    const stand = (x: number, feet: number) => { body.reset(x, feet - 73); play(30) }
+    const jumpTwice = (gap: number) => { playerControl.jump(); play(gap); playerControl.jump() }
+
+    stand(1300, 1750)
+    jumpTwice(4)
+    play(90)
+    const feetAfterQuickPresses = player.feet
+
+    playerControl.keys.RIGHT.isDown = true
+    for (let i = 0; i < 200 && player.isGrounded; i++) play(1)
+    play(3)
+    playerControl.jump()
+    playerControl.keys.RIGHT.isDown = false
+    const speedAfterEdge = body.velocity.y
+
+    stand(1300, 1530)
+    jumpTwice(12)
+    for (let i = 0; i < 200 && (body.velocity.y < 0 || player.feet < 1500); i++) play(1)
+    playerControl.jump()
+    const speedBeforeLanding = body.velocity.y
+    play(5)
+    return { feetAfterQuickPresses, speedAfterEdge, speedBeforeLanding, speedAfterLanding: body.velocity.y }
+  })
+  expect(seen.feetAfterQuickPresses).toBeCloseTo(1530, 0)
+  expect(seen.speedAfterEdge).toBeLessThan(-800)
+  expect(seen.speedBeforeLanding).toBeGreaterThan(0)
+  expect(seen.speedAfterLanding).toBeLessThan(-500)
+})
+
 test('the offer in hand teaches the player and a bot, but not the HR', async ({ page }) => {
   const learnt = await page.evaluate(() => {
     const { arena, play } = window
+    // A new level would open the cards and stop the time, a burnt one learns nothing.
+    Object.assign(arena.levels, { offerCards: () => {} })
+    arena.shots.burnOut = () => {}
     play(360)
     arena.bots.addNewcomer = () => {}
     arena.shots.update = () => {}
     return [arena.player, arena.bots.list[0], arena.hr].map(one => {
       arena.offer.giveTo(one)
-      const before = one.experience
+      one.experience = 0
       play(60)
-      return one.experience - before
+      return one.experience
     })
   })
   expect(learnt[0]).toBeCloseTo(0.5, 1)
@@ -802,7 +884,8 @@ test('a round can be started again from the pause', async ({ page }) => {
 })
 
 test('on a computer the applications fly at the closest rival, wherever the mouse is', async ({ page }) => {
-  const { x, y, width } = (await page.locator('canvas').boundingBox())!
+  const canvasBox = await page.locator('canvas').boundingBox()
+  const { x, y, width } = canvasBox!
   await page.evaluate(() => {
     const { arena, play } = window
     arena.bots.addNewcomer = () => {}
@@ -820,4 +903,107 @@ test('on a computer the applications fly at the closest rival, wherever the mous
   })
   expect(sides).toContain(1)
   expect(sides).not.toContain(-1)
+})
+
+test('every vacancy fits its card in both languages', async ({ page }) => {
+  const lines = [ru, en].flatMap(({ game }) => game.vacancies.flatMap(([title, note], i) => {
+    const room = PLATFORMS[i].width - VACANCY_TEXT.side * 2
+    return [{ text: title, font: `bold ${VACANCY_TEXT.title}px Arial`, room }, { text: note, font: `${VACANCY_TEXT.note}px Arial`, room }]
+  }))
+  const tooLong = await page.evaluate(lines => {
+    const context = document.createElement('canvas').getContext('2d')!
+    return lines.filter(({ text, font, room }) => {
+      context.font = font
+      return context.measureText(text).width > room
+    })
+  }, lines)
+  expect(tooLong).toEqual([])
+})
+
+test('in a narrow window the cards stand one under another and nothing leaves them', async ({ page }) => {
+  await page.setViewportSize({ width: 759, height: 806 })
+  // A card under the pointer is turned a little.
+  await page.mouse.move(0, 0)
+  await page.evaluate(() => {
+    const { levels, player } = window.arena
+    player.takenUpgrades.clear()
+    levels.choices = []
+    levels.giveUpgrade(player)
+  })
+  const cards = page.getByRole('dialog').getByRole('button', { name: /./ }).filter({ has: page.locator('strong') })
+  await expect(cards).toHaveCount(3)
+  const places = await cards.evaluateAll(elements => elements.map(element => {
+    const { left, right } = element.getBoundingClientRect()
+    const insides = [...element.querySelectorAll('strong, span')].map(inside => inside.getBoundingClientRect())
+    return { left, isOverflown: insides.some(inside => inside.left < left || inside.right > right) }
+  }))
+  expect(new Set(places.map(({ left }) => Math.round(left))).size).toBe(1)
+  expect(places.some(({ isOverflown }) => isOverflown)).toBe(false)
+})
+
+test('the pointer to the offer does not cover the face of the holder at the top of the screen', async ({ page }) => {
+  const shift = await page.evaluate(() => {
+    const { arena, play } = window
+    const { hr, offer, player, hud, cameras } = arena
+    arena.bots.addNewcomer = () => {}
+    hr.stunnedUntil = Infinity
+    player.untouchableUntil = Infinity
+    if (!offer.isHeldBy(hr)) offer.giveTo(hr)
+    play(30)
+    hr.hitbox.body.setAllowGravity(false).reset(cameras.main.scrollX + 700, cameras.main.scrollY + 170)
+    play(2)
+    const icon = hud['offerPointerIcon']
+    return { isVisible: icon.visible, x: Math.abs(icon.x - (hr.x - cameras.main.scrollX)) }
+  })
+  expect(shift.isVisible).toBe(true)
+  expect(shift.x).toBeGreaterThan(80)
+})
+
+test('every contender throws a thing of its own and is hit by nothing wider than it looks', async ({ page }) => {
+  await freezeRivals(page)
+  const thrown = await page.evaluate(() => {
+    const { bots, shots, player, texts } = window.arena
+    return [0, 1, 2, 3].map(index => {
+      shots.throwWord({ from: bots.addContender(index), to: player, speed: 10 }, texts.pitches[0])
+      const { image, halfWidth } = shots.list.at(-1)!
+      return { thing: image.texture.key.split(':')[1], isHonest: halfWidth * 2 <= image.frame.width / 2 }
+    })
+  })
+  expect(thrown).toEqual(['bill', 'card', 'token', 'medal'].map(thing => ({ thing, isHonest: true })))
+})
+
+test('behind the menu all the contenders run after the HR and throw things of their own', async ({ page }) => {
+  await page.evaluate(() => window.game.scene.stop('arena').start('menu-background'))
+  const seen = await page.evaluate(() => {
+    const keys = new Set<string>()
+    window.play(1)
+    const { list } = window.game.scene.getScene('menu-background').children
+    for (let i = 0; i < 900; i++) {
+      window.play(1)
+      for (const child of list) if ('texture' in child) keys.add((child as Phaser.GameObjects.Image).texture.key.split(':').slice(0, 2).join(':'))
+    }
+    return [...keys]
+  })
+  const torsos = ['nephew', 'careerist', 'vibeCoder', 'goldenChild'].map(id => `contender-torso:${id}`)
+  const things = ['bill', 'card', 'token', 'medal'].map(thing => `thrown:${thing}`)
+  expect(seen).toEqual(expect.arrayContaining([...torsos, ...things]))
+})
+
+test('whoever is far behind the edge of the screen is not drawn and is back as soon as the camera comes', async ({ page }) => {
+  const seen = await page.evaluate(() => {
+    const { arena, play } = window, { player, hr } = arena
+    const isHrDrawn = () => arena.children.list.some(child => {
+      const { visible, texture } = child as Phaser.GameObjects.Image
+      return visible && texture?.key.startsWith('hr-head')
+    })
+    const drawnAt = (x: number) => {
+      hr.hitbox.body.reset(x, player.y)
+      play(3, 60, true)
+      return isHrDrawn()
+    }
+    player.hitbox.body.reset(800, 1600)
+    play(120, 60, true)
+    return { close: drawnAt(900), far: drawnAt(4500), closeAgain: drawnAt(900) }
+  })
+  expect(seen).toEqual({ close: true, far: false, closeAgain: true })
 })

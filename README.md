@@ -1,11 +1,17 @@
 # Application No. 3000
 
-A browser arena shooter about job hunting. The recruiter has one offer and 3,000 applications. Throw yours until the
+> A free-to-play, browser-based, single-player satirical 2D side-view arena shooter platformer with auto-fire and roguelite
+> elements: a fast-paced free-for-all keep-away brawl against a crowd of bots over one single job offer, featuring card-based
+> upgrades, build synergies, active skills, random events, bite-sized 1.5 to 3 minute rounds and online leaderboards,
+> on desktop and mobile.
+
+In other words, a game about job hunting. The recruiter has one offer and 3,000 applications. Throw yours until the
 recruiter snaps, snatch the offer from the crowd, and hold it longer than anybody else within a round.
 
 Plays on a computer and on a phone held sideways. Available in English and Russian. Contains strong language.
 
 Built with Phaser 4, Next.js 16, React 19, TypeScript, Tailwind 4 and Supabase.
+The voices are CC0 recordings by BranndyBottle and Reitanna from [Freesound](https://freesound.org).
 
 ## Development
 
@@ -43,7 +49,7 @@ Builds the static site into `out/` and serves it at http://localhost:5191.
 
 A push to `main` runs [deploy.yml](.github/workflows/deploy.yml), which builds the site and puts it on GitHub Pages. It needs two
 repository variables, both public: `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
-Anonymous sign-in has to be on in the Supabase project, `npx supabase db push` creates the tables and functions there.
+Anonymous sign-in has to be on in the Supabase project, `npx supabase db push --remote` creates the tables and functions there.
 
 `npm run images` draws the app icons and the chat previews again, it needs the development server.
 
