@@ -7,13 +7,12 @@ interface IProps {
   texts: TPageTexts
   chosen: TRoundLength
   firstKey: number
-  clockClassName?: string
   onChoose: (length: TRoundLength) => void
 }
 
-export function RoundLengthChoice({ texts, clockClassName = '', ...choice }: IProps) {
+export function RoundLengthChoice({ texts, ...choice }: IProps) {
   const titleOf = (length: TRoundLength) => (
-    <>{texts.rounds[length]} <span className={`font-sans font-bold ${clockClassName}`}>{clockOf(length)}</span></>
+    <>{texts.rounds[length]} <span className="font-sans font-bold">{clockOf(length)}</span></>
   )
   const titles = { 90: titleOf(90), 120: titleOf(120), 180: titleOf(180) }
   return <Choice label={texts.round} names={ROUND_LENGTHS} titles={titles} {...choice} />

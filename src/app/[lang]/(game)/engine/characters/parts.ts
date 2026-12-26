@@ -26,7 +26,7 @@ export interface ILegwear { near: ILegLook, far: ILegLook, width?: number }
 
 const sneaker = (color: string) => shape('M-12,-12 H4 Q10,-3 22,-2 Q29,0 28,7 H-13 Q-15,-3 -12,-12Z', color, OUTLINE)
   + shape('M-14,5 H28 V11 H-14Z', WHITE, outline(4))
-const JEANS: ILegwear = { near: { color: '#43506b', shoe: sneaker('#d64045') }, far: { color: '#2c3548', shoe: sneaker('#b9323a') } }
+export const JEANS: ILegwear = { near: { color: '#43506b', shoe: sneaker('#d64045') }, far: { color: '#2c3548', shoe: sneaker('#b9323a') } }
 
 export const dressShoe = (color: string) => shape('M-12,-12 H4 Q12,-5 27,-1 Q32,3 30,9 H-13 Q-15,-3 -12,-12Z', color, OUTLINE)
   + line('M-12,9 H29', INK, 5)

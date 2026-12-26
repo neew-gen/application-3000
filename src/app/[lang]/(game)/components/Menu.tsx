@@ -29,6 +29,7 @@ export function Menu({ language, texts, upgrades }: IProps) {
     <div className="relative animate-appear flex min-h-[calc(100dvh-6rem)] w-fit flex-col justify-center gap-10 short:min-h-[calc(100dvh-2rem)] filled:short:min-h-[calc(100lvh-2rem)] short:gap-4">
       <Logo title={texts.title} />
       <div className="grid justify-items-start gap-5 short:gap-2.5">
+        <RoundLengthChoice texts={texts} chosen={roundLength} firstKey={1} onChoose={saveRoundLength} />
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3 short:flex-nowrap short:gap-x-4">
           <Button look="play" className="shrink-0 short:px-8 short:py-2 short:text-2xl" hotkey="Enter" disabled={loading !== 'ready'} onClick={startGame}>{buttonText}</Button>
           {nickname && (
@@ -44,7 +45,6 @@ export function Menu({ language, texts, upgrades }: IProps) {
             </button>
           )}
         </div>
-        <RoundLengthChoice texts={texts} chosen={roundLength} firstKey={1} onChoose={saveRoundLength} />
         <div className="flex flex-wrap gap-4">
           <Link href={`/${language}/leaderboard`} data-hotkey="KeyL" className={BUTTON_LOOKS.quiet}>{texts.leaderboard}<KeyHint hotkey="KeyL" /></Link>
           <Button look="quiet" hotkey="KeyC" onClick={() => setOpenWindow('combos')}>{texts.combos}</Button>

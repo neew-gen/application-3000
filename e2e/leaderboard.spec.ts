@@ -17,6 +17,10 @@ const enterNickname = async (page: Page, nickname: string) => {
   await page.getByRole('textbox', { name: 'Nickname' }).fill(nickname)
   await page.getByRole('button', { name: 'Play', exact: true }).click()
 }
+const choose = async (page: Page, label: string, title: string) => {
+  await page.getByRole('combobox', { name: label }).click()
+  await page.getByRole('option', { name: title }).click()
+}
 const waitForRound = (page: Page) => page.waitForFunction(() => window.game?.scene.isActive('arena'))
 
 test('a nickname is asked once and belongs to one player', async ({ page, browser }) => {
@@ -162,11 +166,11 @@ test('the leaderboard shows one list at a time, two periods and marks the player
   await waitForMenu(page)
   await page.getByRole('link', { name: 'Leaderboard' }).click()
   await expect(page.getByRole('region', { name: 'Wins' })).toBeVisible()
-  await page.getByRole('button', { name: 'Offer time' }).click()
+  await choose(page, 'KPI', 'Offer time in one game')
   const list = page.getByRole('region')
   await expect(list).toHaveCount(1)
   await expect(list.getByRole('listitem')).toHaveText(['1Anna41.5 s (46%)', '73Me (you)2.0 s (2%)'])
-  await page.getByRole('button', { name: 'All time' }).click()
+  await choose(page, 'Reporting period', 'All time')
   await expect(list.getByRole('listitem').first()).toHaveText('1Boris41.5 s (46%)')
   await page.setViewportSize({ width: 390, height: 800 })
   await expect(list.getByText('41.5 s (46%)')).toBeInViewport({ ratio: 1 })
@@ -174,6 +178,28 @@ test('the leaderboard shows one list at a time, two periods and marks the player
   // The other language draws the pictures of the game anew, and the page waits for them.
   await expect(page).toHaveURL(/\/ru\/leaderboard\/$/, { timeout: 20_000 })
   await expect(page.getByRole('heading', { level: 1 })).toHaveAccessibleName('Список лучших')
+})
+
+test('time and burnt out are compared by one game or by all games together', async ({ page }) => {
+  const scores: Record<string, number> = { seconds: 41.5, seconds_total: 725.4, burnt: 20, burnt_total: 340 }
+  await page.route(`${DATABASE}/rest/v1/rpc/get_leaderboard`, route => {
+    const { ranking } = route.request().postDataJSON() as { ranking: string }
+    return route.fulfill({ json: [{ place: 1, nickname: ranking, score: scores[ranking] ?? 1, is_you: false }] })
+  })
+  await page.goto('/en/leaderboard/')
+  const row = page.getByRole('region').getByRole('listitem')
+  await expect(row).toHaveText('1offers1')
+  for (const [title, text] of [
+    ['Offer time in one game', '1seconds41.5 s (46%)'],
+    ['Total offer time', '1seconds_total12 min 5 s'],
+    ['Burnt out in one game', '1burnt20'],
+    ['Total burnt out', '1burnt_total340'],
+    ['Level in one game', '1level1'],
+  ]) {
+    await choose(page, 'KPI', title)
+    await expect(row).toHaveText(text)
+    await expect(page.getByRole('region', { name: title })).toBeVisible()
+  }
 })
 
 test('the game is loaded once for the menu, the leaderboard and a round', async ({ page }) => {
@@ -298,9 +324,9 @@ test('the chosen length of a round is remembered, played, sent and shown in its 
   const asked = page.waitForRequest(request => request.url().endsWith('/get_leaderboard') && request.postDataJSON()?.round_seconds === 180)
   await page.goto('/en/leaderboard/')
   await asked
-  await expect(lengths.getByRole('button', { pressed: true })).toContainText('Nine circles')
+  await expect(page.getByRole('combobox', { name: 'Hiring stage' })).toContainText('Nine circles 3:00')
   const askedAgain = page.waitForRequest(request => request.url().endsWith('/get_leaderboard') && request.postDataJSON()?.round_seconds === 120)
-  await lengths.getByRole('button', { name: 'Interview' }).click()
+  await choose(page, 'Hiring stage', 'Interview 2:00')
   await askedAgain
 })
 

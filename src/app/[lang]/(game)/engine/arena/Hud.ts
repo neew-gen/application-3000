@@ -134,7 +134,7 @@ export class Hud {
     const { texts, player, offer } = this.arena
     const { holder, receiver } = offer
     const envy = offer.envyLevelOf(player)
-    if (holder === player) return envy > 1 ? fill(texts.envied, { n: envy }) : texts.run
+    if (holder === player) return envy > 1 ? fill(texts.envied, { n: envy - 1 }) : texts.run
     if (holder) return fill(texts.offerAt, { name: holder.name })
     if (!receiver) return texts.offerFree
     return receiver === player ? texts.offerComes : fill(texts.offerCaught, { name: receiver.name })

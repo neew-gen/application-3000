@@ -97,6 +97,17 @@ reset role;
 update players set nickname = 'Анна 2000' where nickname = 'Анна 3000';
 set local role authenticated;
 select results_eq($$select nickname, score from get_leaderboard('seconds', 'week')$$, $$values ('Boris', 21.5::numeric), ('Анна 2000', 10)$$, 'the longest time with the offer in one round');
+reset role;
+insert into rounds (player_id, language, device, finished_at, outcome, winner, played_seconds, offer_seconds, rivals_burnt, level)
+values ('00000000-0000-0000-0000-000000000001', 'ru', 'computer', now(), 'finished', 'bot', 90, 14.3, 7, 2);
+set local role authenticated;
+select results_eq($$select nickname, score, is_you from get_leaderboard('seconds_total', 'week')$$, $$values ('Анна 2000', 24.3::numeric, true), ('Boris', 21.5, false)$$, 'the time with the offer of all rounds together');
+select results_eq($$select nickname, score from get_leaderboard('burnt_total', 'week')$$, $$values ('Анна 2000', 42::numeric), ('Boris', 20)$$, 'the burnt out of all rounds together, the round that was left does not count');
+select results_eq($$select nickname, score from get_leaderboard('burnt', 'week')$$, $$values ('Анна 2000', 35::numeric), ('Boris', 20)$$, 'the best round is still a list of its own');
+select is_empty($$select * from get_leaderboard('burnt_total', 'week', 180::smallint)$$, 'every length of a round has its own totals');
+reset role;
+delete from rounds where offer_seconds = 14.3::real;
+set local role authenticated;
 select results_eq('select * from get_bot_nicknames()', $$values ('Boris')$$, 'bots do not take your own nickname');
 
 select set_config('test.long', start_round('ru', 'computer', 180::smallint)::text, true);

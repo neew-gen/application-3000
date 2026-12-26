@@ -19,7 +19,7 @@ export function ReadyNicknames({ texts, initial }: IProps) {
     <div className="flex gap-3">
       <Select
         name="nickname" label={texts.nickname} describedBy="nickname-note nickname-problem"
-        options={nicknames} value={chosen} onChange={setChosen}
+        options={nicknames} value={chosen} listClassName="phone:portrait:hidden" onChange={setChosen}
       />
       <button
         type="button" aria-label={texts.randomNickname} title={texts.randomNickname} onClick={chooseRandom} data-hotkey="KeyR"

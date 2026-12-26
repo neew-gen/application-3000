@@ -14,7 +14,7 @@ const COFFEE = '#7a4a24'
 const SKIN_BY_REDNESS = ['#f3c19c', '#f3a688', '#f28a72', '#f0664f', '#ee3b2f']
 const DIRECTIONS = [1, -1] as const
 const SHOE = dressShoe('#3a3340')
-const LEGWEAR = { near: { color: '#343a55', shoe: SHOE }, far: { color: '#272c42', shoe: SHOE } }
+export const LEGWEAR = { near: { color: '#343a55', shoe: SHOE }, far: { color: '#272c42', shoe: SHOE } }
 
 const HR_FACES = ['calm', 'blink', 'twitch'] as const
 export type THrFace = typeof HR_FACES[number]

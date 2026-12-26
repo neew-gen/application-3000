@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
-import { RANKINGS, getLeaderboard, type ILeader, type TPeriod, type TRanking } from '@/lib/database'
+import { LISTS, getLeaderboard, type ILeader, type TList, type TPeriod } from '@/lib/database'
 import type { TRoundLength } from '../engine/config'
 
-type TLeaders = Record<TPeriod, Record<TRanking, ILeader[]>>
+type TLeaders = Record<TPeriod, Record<TList, ILeader[]>>
 
 const loadPeriod = async (period: TPeriod, roundLength: TRoundLength) => {
-  const lists = await Promise.all(RANKINGS.map(ranking => getLeaderboard(ranking, period, roundLength)))
-  return Object.fromEntries(RANKINGS.map((ranking, i) => [ranking, lists[i]])) as TLeaders[TPeriod]
+  const leaders = await Promise.all(LISTS.map(list => getLeaderboard(list, period, roundLength)))
+  return Object.fromEntries(LISTS.map((list, i) => [list, leaders[i]])) as TLeaders[TPeriod]
 }
 
 /** All lists of one length of a round come at once, so switching between them never waits. */
